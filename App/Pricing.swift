@@ -1,6 +1,16 @@
 import Foundation
 
+/// Rates for requests whose prompt is over `above` tokens (default: the table's `longPromptThreshold`).
 struct LongRates: Codable {
+    var input: Double
+    var output: Double
+    var cacheRead: Double
+    var above: Int?
+}
+
+/// An announced price change. Days from `from` ("yyyy-MM-dd") on use these rates.
+struct NextRates: Codable {
+    var from: String
     var input: Double
     var output: Double
     var cacheRead: Double
@@ -12,6 +22,7 @@ struct ModelPrice: Codable {
     var cacheRead: Double
     var fastMultiplier: Double?
     var long: LongRates?
+    var next: NextRates?
 }
 
 /// API list prices per million tokens: the bundled `pricing.json` with the user's overrides on top.
@@ -60,19 +71,23 @@ struct PriceTable: Codable {
         return (t, false)
     }
 
-    func price(for model: String) -> ModelPrice? {
-        if let p = models[model] { return p }
-        if let r = model.range(of: #"-\d{8}$"#, options: .regularExpression) {
-            return models[String(model[..<r.lowerBound])]
-        }
-        return nil
+    func price(for model: String) -> ModelPrice? { models[model] ?? models[ModelID.plain(model)] }
+
+    /// Every prompt size above which some model charges more.
+    var promptSizes: [Int] {
+        Array(Set(models.values.compactMap { $0.long.map { $0.above ?? longPromptThreshold } }))
     }
 
-    /// Dollars for one aggregate row, or nil when the model has no price.
+    /// Dollars for one aggregate row, or nil when neither Tally nor the tool has a price for it.
     func cost(_ r: AggRow) -> Double? {
-        guard let p = price(for: r.model) else { return nil }
+        guard let p = price(for: r.model) else { return r.recordedCost > 0 ? r.recordedCost : nil }
         var input = p.input, output = p.output, cacheRead = p.cacheRead
-        if r.long, let l = p.long {
+        if let n = p.next, r.day >= n.from {
+            input = n.input
+            output = n.output
+            cacheRead = n.cacheRead
+        }
+        if let l = p.long, r.promptOver >= l.above ?? longPromptThreshold {
             input = l.input
             output = l.output
             cacheRead = l.cacheRead

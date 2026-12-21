@@ -1,5 +1,16 @@
 import Foundation
 
+enum ModelID {
+    /// Tools spell the same model differently: "claude-opus-5-5-20260801" and
+    /// "anthropic/claude-opus-5.5" are both "claude-opus-5-5".
+    static func plain(_ id: String) -> String {
+        var s = id.split(separator: "/").last.map(String.init) ?? id
+        if s.hasPrefix("claude-") { s = s.replacingOccurrences(of: ".", with: "-") }
+        if let date = s.range(of: #"-(\d{8}|\d{4}-\d{2}-\d{2})$"#, options: .regularExpression) { s.removeSubrange(date) }
+        return s
+    }
+}
+
 enum Fmt {
     static func money(_ v: Double) -> String {
         if v >= 999.995 { return "$" + grouped(Int(v.rounded())) }
@@ -73,11 +84,16 @@ enum Fmt {
         return f.string(from: d)
     }
 
-    /// "claude-opus-5-5" → "Opus 5.5", "claude-haiku-4-5-20251001" → "Haiku 4.5".
+    /// "claude-opus-5-5" → "Opus 5.5", "claude-haiku-4-5-20251001" → "Haiku 4.5",
+    /// "gpt-5.6-sol" → "GPT-5.6 Sol", "gemini-3.1-pro-preview" → "Gemini 3.1 Pro".
     static func modelName(_ id: String) -> String {
-        var s = id.hasPrefix("claude-") ? String(id.dropFirst(7)) : id
-        if let r = s.range(of: #"-\d{8}$"#, options: .regularExpression) { s.removeSubrange(r) }
-        let parts = s.split(separator: "-")
+        var s = ModelID.plain(id)
+        if s.hasSuffix("-preview") { s.removeLast("-preview".count) }
+        guard s.hasPrefix("claude-") else {
+            let words = s.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }
+            return words.joined(separator: " ").replacingOccurrences(of: "Gpt ", with: "GPT-")
+        }
+        let parts = s.dropFirst(7).split(separator: "-")
         guard let family = parts.first else { return id }
         let version = parts.dropFirst().joined(separator: ".")
         return version.isEmpty ? family.capitalized : "\(family.capitalized) \(version)"

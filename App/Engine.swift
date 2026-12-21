@@ -26,51 +26,52 @@ final class Core {
         (pricing, overridesBroken) = PriceTable.load(base: bundledPrices, overrides: TallyFiles.priceOverrides)
     }
 
-    /// `~/.claude`, `~/.config/claude`, and every `~/.claude-*` (extra accounts set up with
-    /// CLAUDE_CONFIG_DIR), when they hold transcripts.
-    static func discoverRoots() -> [ScanRoot] {
-        let home = URL(fileURLWithPath: NSHomeDirectory())
-        let fm = FileManager.default
-        let extra = ((try? fm.contentsOfDirectory(atPath: home.path)) ?? []).filter { $0.hasPrefix(".claude-") }.sorted()
-        return ([".claude", ".config/claude"] + extra).compactMap { name in
-            let dir = home.appendingPathComponent(name).appendingPathComponent("projects")
-            var isDir: ObjCBool = false
-            guard fm.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue else { return nil }
-            return ScanRoot(account: name.hasPrefix(".claude-") ? String(name.dropFirst(".claude-".count)) : "main", dir: dir)
-        }
-    }
-
     @discardableResult
     func scan(progress: (Double) -> Void = { _ in }) -> ScanStats {
         (pricing, overridesBroken) = PriceTable.load(base: bundledPrices, overrides: TallyFiles.priceOverrides)
-        return scanner.scan(roots: Core.discoverRoots(), progress: progress)
+        return scanner.scan(sources: Sources.all, progress: progress)
     }
 
     func buildSnapshot(now: Date = Date()) -> Snapshot {
         tzset()  // SQLite's 'localtime' reads the C library's zone; refresh it after a time-zone change.
         let cal = Calendar.current
-        let todayStart = cal.startOfDay(for: now)
-        let start30 = cal.date(byAdding: .day, value: -29, to: todayStart)!
+        let start30 = cal.date(byAdding: .day, value: -29, to: cal.startOfDay(for: now))!
         let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: now))!
-        let (daily, unpriced) = dailyStats(since: min(start30, monthStart))
+        let rows = usage(since: min(start30, monthStart))
+        let reported = limits.read() + store.limits()
+        let historyStart = store.earliestDay()
 
-        let days = (0..<30).map { i -> DayStat in
-            let key = Fmt.dayKey(cal.date(byAdding: .day, value: i, to: start30)!)
-            return daily[key] ?? .empty(key)
+        func snapshot(_ rows: [AggRow], _ limits: [LimitWindow]) -> Snapshot {
+            let (daily, unpriced) = dailyStats(rows)
+            let days = (0..<30).map { i -> DayStat in
+                let key = Fmt.dayKey(cal.date(byAdding: .day, value: i, to: start30)!)
+                return daily[key] ?? .empty(key)
+            }
+            let monthKey = Fmt.dayKey(monthStart)
+            return Snapshot(generatedAt: now, today: days.last!,
+                            monthToDate: daily.filter { $0.key >= monthKey }.reduce(0) { $0 + $1.value.cost },
+                            last30: days.reduce(0) { $0 + $1.cost },
+                            activeDays30: days.filter { $0.requests > 0 }.count,
+                            days: days, limits: limits, unpricedModels: unpriced.sorted(), historyStart: historyStart)
         }
-        let monthKey = Fmt.dayKey(monthStart)
-        let monthToDate = daily.filter { $0.key >= monthKey }.reduce(0) { $0 + $1.value.cost }
 
-        return Snapshot(generatedAt: now, today: days.last!, monthToDate: monthToDate,
-                        last30: days.reduce(0) { $0 + $1.cost },
-                        activeDays30: days.filter { $0.requests > 0 }.count,
-                        days: days, limits: limits.read(), unpricedModels: unpriced.sorted(),
-                        historyStart: store.earliestDay())
+        // A tool gets a tab while it's in use: something in the last 30 days, or a limit still running.
+        let tabs = Tool.allCases.compactMap { tool -> ToolTab? in
+            let s = snapshot(rows.filter { $0.tool == tool }, reported.filter { $0.tool == tool })
+            return s.activeDays30 > 0 || s.limits.contains { now < $0.resetsAt } ? ToolTab(tool: tool, snapshot: s) : nil
+        }
+        var all = snapshot(rows, tabs.flatMap(\.snapshot.limits))
+        all.tools = tabs.map(\.tool)
+        if tabs.count > 1 { all.tabs = tabs }
+        return all
     }
 
-    /// Per-day totals since `since`, keyed by local "yyyy-MM-dd".
-    func dailyStats(since: Date) -> ([String: DayStat], Set<String>) {
-        let rows = store.aggregate(since: Int64(since.timeIntervalSince1970), longThreshold: pricing.longPromptThreshold)
+    private func usage(since: Date) -> [AggRow] {
+        store.aggregate(since: Int64(since.timeIntervalSince1970), promptSizes: pricing.promptSizes)
+    }
+
+    /// Per-day totals keyed by local "yyyy-MM-dd", and the models without a price.
+    private func dailyStats(_ rows: [AggRow]) -> ([String: DayStat], Set<String>) {
         var days: [String: DayStat] = [:]
         var models: [String: [String: ModelStat]] = [:]
         var unpriced = Set<String>()
@@ -84,11 +85,12 @@ final class Core {
             d.cacheRead += r.cacheRead
             d.requests += r.count
             days[r.day] = d
-            var m = models[r.day]?[r.model] ?? ModelStat(model: r.model, cost: 0, tokens: 0, requests: 0)
+            let model = ModelID.plain(r.model)
+            var m = models[r.day]?[model] ?? ModelStat(model: model, cost: 0, tokens: 0, requests: 0)
             m.cost += cost
             m.tokens += r.tokens
             m.requests += r.count
-            models[r.day, default: [:]][r.model] = m
+            models[r.day, default: [:]][model] = m
         }
         for (day, perModel) in models {
             days[day]?.models = perModel.values.sorted { $0.cost > $1.cost }
@@ -96,18 +98,19 @@ final class Core {
         return (days, unpriced)
     }
 
-    /// JSON lines for `--dump-days N`, oldest first. Used to check numbers against scripts/verify.py.
+    /// JSON lines for `--dump-days N`, one per tool and day, oldest first. Used to check numbers
+    /// against scripts/verify.py.
     func dumpDays(_ n: Int, now: Date = Date()) -> String {
         let cal = Calendar.current
-        let start = cal.date(byAdding: .day, value: -(n - 1), to: cal.startOfDay(for: now))!
-        let (daily, _) = dailyStats(since: start)
-        return daily.keys.sorted().compactMap { key -> String? in
-            guard let d = daily[key] else { return nil }
-            let obj: [String: Any] = ["day": d.day, "cost": (d.cost * 10_000).rounded() / 10_000,
-                                      "input": d.input, "output": d.output, "cacheWrite": d.cacheWrite,
-                                      "cacheRead": d.cacheRead, "requests": d.requests]
-            guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]) else { return nil }
-            return String(data: data, encoding: .utf8)
+        let rows = usage(since: cal.date(byAdding: .day, value: -(n - 1), to: cal.startOfDay(for: now))!)
+        return Tool.allCases.flatMap { tool in
+            dailyStats(rows.filter { $0.tool == tool }).0.values.sorted { $0.day < $1.day }.compactMap { d -> String? in
+                let obj: [String: Any] = ["tool": tool.rawValue, "day": d.day, "cost": (d.cost * 10_000).rounded() / 10_000,
+                                          "input": d.input, "output": d.output, "cacheWrite": d.cacheWrite,
+                                          "cacheRead": d.cacheRead, "requests": d.requests]
+                guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]) else { return nil }
+                return String(data: data, encoding: .utf8)
+            }
         }.joined(separator: "\n")
     }
 }
@@ -122,6 +125,10 @@ final class Engine: ObservableObject {
     @Published private(set) var progress: Double?
     @Published private(set) var lastScan: Date?
     @Published private(set) var overridesBroken = false
+    /// The tool shown in the popover and the menu bar; nil is all of them.
+    @Published var tab: Tool? {
+        didSet { UserDefaults.standard.set(tab?.rawValue, forKey: "tab") }
+    }
 
     private var timer: Timer?
     private var running = false
@@ -130,9 +137,16 @@ final class Engine: ObservableObject {
     private var reloadedLimits: String?
     private var reloadedDay: String?
 
-    init(preview: Snapshot? = nil) {
-        snapshot = preview ?? SnapshotStore.load()
-        lastScan = preview?.generatedAt
+    init() {
+        snapshot = SnapshotStore.load()
+        tab = UserDefaults.standard.string(forKey: "tab").flatMap(Tool.init)
+    }
+
+    /// Fixed data for the preview pictures.
+    init(preview: Snapshot, tab: Tool? = nil) {
+        snapshot = preview
+        self.tab = tab
+        lastScan = preview.generatedAt
     }
 
     func start() {
@@ -196,6 +210,6 @@ final class Engine: ObservableObject {
     }
 
     func openLimitSetup() {
-        NSWorkspace.shared.open(URL(string: "https://github.com/Jynx-hub/tally-usage#show-your-weekly-limit")!)
+        NSWorkspace.shared.open(URL(string: "https://github.com/Jynx-hub/tally-usage#show-your-claude-limits")!)
     }
 }

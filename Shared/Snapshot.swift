@@ -13,9 +13,29 @@ struct Snapshot: Codable, Equatable {
     var unpricedModels: [String]
     /// The first day with any usage, or nil when Tally hasn't found any.
     var historyStart: String?
+    /// The same figures for each tool in use, when there's more than one.
+    var tabs: [ToolTab] = []
+    /// Every tool in use, even when there's just one and so no tabs.
+    var tools: [Tool] = []
+
+    /// One tool's figures, or everything together when `tool` is nil or no longer in use.
+    func view(_ tool: Tool?) -> Snapshot { tabs.first { $0.tool == tool }?.snapshot ?? self }
 
     var avgPerActiveDay: Double { activeDays30 > 0 ? last30 / Double(activeDays30) : 0 }
-    var weekLimit: LimitWindow? { limits.first { $0.kind == "seven_day" } }
+
+    /// The limits to list: all of them for one tool, or each tool's weekly one side by side.
+    var listedLimits: [LimitWindow] {
+        guard !tabs.isEmpty else { return limits }
+        return Tool.allCases.compactMap { tool in
+            let own = limits.filter { $0.tool == tool }
+            return own.first { $0.kind == "seven_day" } ?? own.first
+        }
+    }
+
+    /// The weekly limit closest to running out.
+    func weekLimit(at now: Date) -> LimitWindow? {
+        limits.filter { $0.kind == "seven_day" }.max { $0.used(at: now) < $1.used(at: now) }
+    }
 
     /// What the widget shows, without reading times. Starts with today's day key.
     var widgetSignature: String {
@@ -24,7 +44,7 @@ struct Snapshot: Codable, Equatable {
 
     /// Each limit's shown percent and reset time; ignores when it was captured.
     var limitsSignature: String {
-        limits.map { "\($0.kind):\(Int($0.usedPercent.rounded())):\(Int($0.resetsAt.timeIntervalSince1970))" }
+        limits.map { "\($0.id):\(Int($0.usedPercent.rounded())):\(Int($0.resetsAt.timeIntervalSince1970))" }
             .joined(separator: ",")
     }
 
@@ -45,11 +65,36 @@ struct Snapshot: Codable, Equatable {
         s.last30 = s.days.reduce(0) { $0 + $1.cost }
         s.activeDays30 = s.days.filter { $0.requests > 0 }.count
         if !cal.isDate(now, equalTo: generatedAt, toGranularity: .month) { s.monthToDate = 0 }
+        s.tabs = tabs.map { ToolTab(tool: $0.tool, snapshot: $0.snapshot.rolled(to: now)) }
         return s
     }
 
     /// True when the app hasn't refreshed this in over an hour (closed, asleep).
     func isStale(at now: Date) -> Bool { now.timeIntervalSince(generatedAt) > 3600 }
+}
+
+/// Snapshots saved by 1.0 have no tools in them, and are shown until the first scan finishes.
+extension Snapshot {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        generatedAt = try c.decode(Date.self, forKey: .generatedAt)
+        today = try c.decode(DayStat.self, forKey: .today)
+        monthToDate = try c.decode(Double.self, forKey: .monthToDate)
+        last30 = try c.decode(Double.self, forKey: .last30)
+        activeDays30 = try c.decode(Int.self, forKey: .activeDays30)
+        days = try c.decode([DayStat].self, forKey: .days)
+        limits = try c.decode([LimitWindow].self, forKey: .limits)
+        unpricedModels = try c.decode([String].self, forKey: .unpricedModels)
+        historyStart = try c.decodeIfPresent(String.self, forKey: .historyStart)
+        tabs = try c.decodeIfPresent([ToolTab].self, forKey: .tabs) ?? []
+        tools = try c.decodeIfPresent([Tool].self, forKey: .tools) ?? [.claude]
+    }
+}
+
+struct ToolTab: Codable, Equatable, Identifiable {
+    var tool: Tool
+    var snapshot: Snapshot
+    var id: Tool { tool }
 }
 
 struct DayStat: Codable, Equatable, Identifiable {
@@ -78,14 +123,15 @@ struct ModelStat: Codable, Equatable, Identifiable {
     var id: String { model }
 }
 
-/// One Claude rate-limit window as Claude Code last reported it.
+/// One usage limit as its tool last reported it.
 struct LimitWindow: Codable, Equatable, Identifiable {
+    var tool = Tool.claude
     var kind: String
     var usedPercent: Double
     var resetsAt: Date
     var windowSeconds: Double
     var capturedAt: Date
-    var id: String { kind }
+    var id: String { "\(tool.rawValue).\(kind)" }
 
     /// How long a window of this kind lasts, or nil for kinds Tally doesn't draw.
     static func seconds(for kind: String) -> Double? {
@@ -103,6 +149,18 @@ struct LimitWindow: Codable, Equatable, Identifiable {
     }
 }
 
+extension LimitWindow {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tool = try c.decodeIfPresent(Tool.self, forKey: .tool) ?? .claude
+        kind = try c.decode(String.self, forKey: .kind)
+        usedPercent = try c.decode(Double.self, forKey: .usedPercent)
+        resetsAt = try c.decode(Date.self, forKey: .resetsAt)
+        windowSeconds = try c.decode(Double.self, forKey: .windowSeconds)
+        capturedAt = try c.decode(Date.self, forKey: .capturedAt)
+    }
+}
+
 enum Pace: Equatable {
     case reset
     case onPace
@@ -111,6 +169,9 @@ enum Pace: Equatable {
 }
 
 extension LimitWindow {
+    /// "Week", or "Codex · Week" where limits from several tools sit together.
+    func label(named: Bool) -> String { named ? "\(tool.name) · \(label)" : label }
+
     var label: String {
         switch kind {
         case "five_hour": return "5-hour"
@@ -149,35 +210,65 @@ extension LimitWindow {
 
 extension Snapshot {
     /// Made-up numbers for the widget gallery, the README screenshots and the tests.
-    static var sample: Snapshot {
+    static var sample: Snapshot { sample([.claude, .codex]) }
+
+    /// The first tool gets most of the usage; the rest split what's left. Totals stay the same.
+    static func sample(_ tools: [Tool]) -> Snapshot {
+        let models: [Tool: [String]] = [
+            .claude: ["claude-opus-5-6", "claude-sonnet-5-6"] + (tools.count == 1 ? ["claude-haiku-5-5"] : []),
+            .codex: ["gpt-6.2-sol"], .gemini: ["gemini-3.8-flash"],
+            .opencode: ["claude-sonnet-5-6"], .copilot: ["gpt-6.1-terra"],
+        ]
+        let limits: [Tool: (five: Double, week: Double, resets: Double)] = [.claude: (38, 62, 3), .codex: (12, 24, 5)]
+        func share(_ tool: Tool) -> Double {
+            if tools.count == 1 { return 1 }
+            return tool == tools[0] ? 0.8 : 0.2 / Double(tools.count - 1)
+        }
+        func snapshot(_ part: [Tool]) -> Snapshot {
+            let days = sampleDays(part.flatMap { tool -> [(String, Double)] in
+                let names = models[tool]!
+                let weights = [[1], [0.78, 0.22], [0.72, 0.21, 0.07]][names.count - 1]
+                return zip(names, weights).map { ($0, $1 * share(tool)) }
+            })
+            let month = String(days.last!.day.prefix(7))
+            let now = Date()
+            let windows = part.flatMap { tool -> [LimitWindow] in
+                guard let l = limits[tool] else { return [] }
+                return [LimitWindow(tool: tool, kind: "five_hour", usedPercent: l.five, resetsAt: now.addingTimeInterval(2.5 * 3_600),
+                                    windowSeconds: 18_000, capturedAt: now),
+                        LimitWindow(tool: tool, kind: "seven_day", usedPercent: l.week, resetsAt: now.addingTimeInterval(l.resets * 86_400),
+                                    windowSeconds: 604_800, capturedAt: now)]
+            }
+            return Snapshot(generatedAt: now, today: days.last!,
+                            monthToDate: days.filter { $0.day.hasPrefix(month) }.reduce(0) { $0 + $1.cost },
+                            last30: days.reduce(0) { $0 + $1.cost }, activeDays30: days.filter { $0.cost > 0 }.count,
+                            days: days, limits: windows, unpricedModels: [], historyStart: days.first?.day, tools: part)
+        }
+        var all = snapshot(tools)
+        if tools.count > 1 { all.tabs = tools.map { ToolTab(tool: $0, snapshot: snapshot([$0])) } }
+        return all
+    }
+
+    /// `models`: each model's share of the day.
+    private static func sampleDays(_ models: [(name: String, share: Double)]) -> [DayStat] {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
         let costs: [Double] = [18, 26, 9, 0, 31, 44, 22, 17, 38, 52, 12, 0, 0, 27, 35, 41, 19, 24, 48, 61, 33, 15, 29, 46, 38, 22, 57, 43, 36, 41.2]
-        let days = costs.enumerated().map { i, c -> DayStat in
-            let d = cal.date(byAdding: .day, value: i - 29, to: today)!
-            var s = DayStat.empty(Fmt.dayKey(d))
+        let part = models.reduce(0) { $0 + $1.share }
+        return costs.enumerated().map { i, total -> DayStat in
+            var s = DayStat.empty(Fmt.dayKey(cal.date(byAdding: .day, value: i - 29, to: today)!))
+            let c = total * part
             s.cost = c
             s.input = Int(c * 900)
             s.output = Int(c * 9_000)
             s.cacheWrite = Int(c * 60_000)
             s.cacheRead = Int(c * 650_000)
             s.requests = Int(c * 9)
-            // Every day splits 72 / 21 / 7 across three models.
-            s.models = [("claude-opus-5-6", 0.72), ("claude-sonnet-5-6", 0.21), ("claude-haiku-5-5", 0.07)].map {
-                ModelStat(model: $0.0, cost: c * $0.1, tokens: Int(Double(s.tokens) * $0.1), requests: Int(Double(s.requests) * $0.1))
-            }
+            s.models = models.map {
+                ModelStat(model: $0.name, cost: total * $0.share, tokens: Int(Double(s.tokens) * $0.share / part),
+                          requests: Int(Double(s.requests) * $0.share / part))
+            }.sorted { $0.cost > $1.cost }
             return s
         }
-        let week = LimitWindow(kind: "seven_day", usedPercent: 62,
-                               resetsAt: Date().addingTimeInterval(3 * 86_400), windowSeconds: 604_800,
-                               capturedAt: Date())
-        let five = LimitWindow(kind: "five_hour", usedPercent: 38,
-                               resetsAt: Date().addingTimeInterval(2.5 * 3_600), windowSeconds: 18_000,
-                               capturedAt: Date())
-        let month = String(days.last!.day.prefix(7))
-        let monthToDate = days.filter { $0.day.hasPrefix(month) }.reduce(0) { $0 + $1.cost }
-        return Snapshot(generatedAt: Date(), today: days.last!, monthToDate: monthToDate, last30: costs.reduce(0, +),
-                        activeDays30: costs.filter { $0 > 0 }.count, days: days, limits: [five, week],
-                        unpricedModels: [], historyStart: days.first?.day)
     }
 }

@@ -39,13 +39,13 @@ final class LimitsReader {
                 if prev.offset == size { continue }
                 start = prev.offset
             }
-            let (end, _) = LineReader.read(path: path, from: start, needles: [Self.needle]) { p, len, _ in
+            let read = LineReader.read(path: path, from: start, needles: [Self.needle]) { p, len, _ in
                 guard let line = LineReader.jsonObject(p, len) else { return }
                 for w in Self.windows(fromLogLine: line) where w.capturedAt > (fromLogs[w.kind]?.capturedAt ?? .distantPast) {
                     fromLogs[w.kind] = w
                 }
             }
-            offsets[path] = (inode, end)
+            if let read { offsets[path] = (inode, read.offset) }
         }
     }
 
@@ -55,7 +55,7 @@ final class LimitsReader {
               let payload = event["payload"] as? [String: Any],
               payload["type"] as? String == "rate_limit_event",
               let info = payload["rate_limit_info"] as? [String: Any],
-              let written = Scanner.parseTimestamp(payload["written_at"] as? String) else { return [] }
+              let written = Timestamp.seconds(payload["written_at"] as? String) else { return [] }
         let capturedAt = Date(timeIntervalSince1970: Double(written))
 
         var raw: [String: [String: Any]] = [:]

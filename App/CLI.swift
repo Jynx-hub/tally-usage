@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Command-line modes for checking the app without opening it:
 ///   Tally --scan-once [--dump-days N] [--write-snapshot]
-///   Tally --render-previews <dir> [--sample]
+///   Tally --render-previews <dir> [--sample [claude,codex,…]]
 ///   Tally --statusline [-- command…]   (see Statusline)
 enum CLI {
     @MainActor
@@ -25,7 +25,12 @@ enum CLI {
             return true
         }
         if let dir = value(after: "--render-previews", in: args) {
-            PreviewRenderer.render(to: URL(fileURLWithPath: dir), sample: args.contains("--sample"))
+            var snapshot: Snapshot?
+            if args.contains("--sample") {
+                let tools = value(after: "--sample", in: args)?.split(separator: ",").compactMap { Tool(rawValue: String($0)) } ?? []
+                snapshot = tools.isEmpty ? .sample : .sample(tools)
+            }
+            PreviewRenderer.render(to: URL(fileURLWithPath: dir), snapshot: snapshot ?? Core.shared.buildSnapshot())
             return true
         }
         return false
@@ -40,10 +45,9 @@ enum CLI {
 /// Draws each widget size and the popover to 2x PNGs, light and dark, from your data or the sample.
 @MainActor
 enum PreviewRenderer {
-    static func render(to dir: URL, sample: Bool) {
+    static func render(to dir: URL, snapshot snap: Snapshot) {
         NSApplication.shared.setActivationPolicy(.prohibited)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let snap = sample ? Snapshot.sample : Core.shared.buildSnapshot()
         let now = Date()
         let engine = Engine(preview: snap)
         let busiest = snap.days.max { $0.cost < $1.cost }?.day
@@ -59,6 +63,10 @@ enum PreviewRenderer {
                   scheme, dir.appendingPathComponent("popover-\(tag).png"))
             write(DashboardView(expanded: busiest).environmentObject(engine),
                   scheme, dir.appendingPathComponent("popover-expanded-\(tag).png"))
+            for tab in snap.tabs {
+                write(DashboardView().environmentObject(Engine(preview: snap, tab: tab.tool)),
+                      scheme, dir.appendingPathComponent("popover-\(tab.tool.rawValue)-\(tag).png"))
+            }
             write(MenuBarStrip(snapshot: snap, now: now),
                   scheme, dir.appendingPathComponent("menubar-\(tag).png"))
         }

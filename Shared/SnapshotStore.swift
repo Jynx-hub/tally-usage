@@ -6,7 +6,10 @@ import Foundation
 /// read-only exception for exactly this folder. That works with ad hoc signing, unlike an app
 /// group, which needs an Apple developer team.
 enum TallyFiles {
-    static let dir: URL = home.appendingPathComponent("Library/Application Support/Tally")
+    /// `TALLY_DATA_DIR` points command-line runs at another folder, to try something out without
+    /// touching your real history.
+    static let dir: URL = ProcessInfo.processInfo.environment["TALLY_DATA_DIR"].map { URL(fileURLWithPath: $0) }
+        ?? home.appendingPathComponent("Library/Application Support/Tally")
 
     static var snapshot: URL { dir.appendingPathComponent("snapshot.json") }
     static var database: URL { dir.appendingPathComponent("usage.sqlite") }

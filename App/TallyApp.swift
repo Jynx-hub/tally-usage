@@ -14,18 +14,20 @@ struct TallyApp: App {
         MenuBarExtra {
             DashboardView().environmentObject(engine)
         } label: {
-            MenuBarLabel(snapshot: engine.snapshot)
+            MenuBarLabel(snapshot: engine.snapshot, tab: engine.tab)
         }
         .menuBarExtraStyle(.window)
     }
 }
 
 /// The Tally mark beside "Weekly" over the percent used, or today's spend when there's no limit reading.
+/// With several tools it follows the popover's tab, and names the tool instead.
 struct MenuBarLabel: View {
     let snapshot: Snapshot?
+    let tab: Tool?
 
     var body: some View {
-        let badge = MenuBarBadge(snapshot: snapshot, now: Date())
+        let badge = MenuBarBadge(snapshot: snapshot, tab: tab, now: Date())
         if let image = badge.image() {
             Image(nsImage: image).accessibilityLabel(badge.spoken)
         } else {
@@ -40,12 +42,14 @@ struct MenuBarBadge: View {
     let caption: String?
     let value: String?
 
-    init(snapshot: Snapshot?, now: Date) {
-        if let s = snapshot?.rolled(to: now) {
-            if let week = s.weekLimit {
-                (caption, value) = ("Weekly", Fmt.percent(week.used(at: now)))
+    init(snapshot: Snapshot?, tab: Tool? = nil, now: Date) {
+        if let all = snapshot?.rolled(to: now) {
+            let shown = all.view(tab)
+            if let week = shown.weekLimit(at: now) {
+                (caption, value) = (all.tabs.isEmpty ? "Weekly" : week.tool.name, Fmt.percent(week.used(at: now)))
             } else {
-                (caption, value) = ("Today", Fmt.moneyShort(s.today.cost))
+                let tool = all.tabs.first { $0.tool == tab }?.tool
+                (caption, value) = (tool?.name ?? "Today", Fmt.moneyShort(shown.today.cost))
             }
         } else {
             (caption, value) = (nil, nil)

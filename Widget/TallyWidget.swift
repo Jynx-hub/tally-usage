@@ -38,7 +38,7 @@ struct TallyWidget: Widget {
                 .containerBackground(for: .widget) { WidgetBackground() }
         }
         .configurationDisplayName("Tally")
-        .description("Claude Code spend at API rates, day by day, and your limits.")
+        .description("What your AI coding tools would cost at API prices, day by day, and your limits.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
