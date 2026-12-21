@@ -24,7 +24,8 @@ struct CopilotSource: UsageSource {
     }
 
     /// Current versions log every call as a `session.usage_record`. Older ones only wrote running
-    /// totals per model when a session closed, so each of those counts as one request.
+    /// totals per model when a session closed, so each of those counts as one request, at the price
+    /// for prompts of normal length.
     static func rows(from events: [[String: Any]], session: String) -> [UsageRow] {
         var rows: [UsageRow] = []
         var totals: [String: [String: Any]] = [:]
@@ -55,7 +56,7 @@ struct CopilotSource: UsageSource {
                         for field in fields { usage[field] = total.int(field) - before.int(field) }
                     }
                     totals[model] = total
-                    rows.append(contentsOf: row(usage, key: "\(session):\(eventID):\(model)", ts: ts, model: model, session: session))
+                    rows.append(contentsOf: row(usage, key: "\(session):\(eventID):\(model)", ts: ts, model: model, session: session, combined: true))
                 }
             default:
                 continue
@@ -66,7 +67,8 @@ struct CopilotSource: UsageSource {
 
     private static let fields = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"]
 
-    private static func row(_ usage: [String: Any], key: String, ts: Int64, model: String, session: String) -> [UsageRow] {
+    private static func row(_ usage: [String: Any], key: String, ts: Int64, model: String, session: String,
+                            combined: Bool = false) -> [UsageRow] {
         // inputTokens includes both kinds of cached token; reasoning is part of outputTokens.
         let read = usage.int("cacheReadTokens"), written = usage.int("cacheWriteTokens"), output = usage.int("outputTokens")
         let input = max(usage.int("inputTokens") - read - written, 0)
@@ -74,6 +76,6 @@ struct CopilotSource: UsageSource {
         // "claude-sonnet-5.5-1m-internal" is Copilot's name for a larger context window.
         let name = model.replacingOccurrences(of: #"-1m(-internal)?$"#, with: "", options: .regularExpression)
         return [UsageRow(tool: .copilot, key: "copilot:\(key)", ts: ts, account: "main", model: name, speed: "standard",
-                         input: input, output: output, cc5m: written, cc1h: 0, cacheRead: read, session: session, project: "")]
+                         input: input, output: output, cc5m: written, cc1h: 0, cacheRead: read, session: session, project: "", combined: combined)]
     }
 }

@@ -29,6 +29,8 @@ struct UsageRow {
     var project: String
     /// Dollars the tool itself recorded, used only when Tally has no price for the model.
     var recordedCost = 0.0
+    /// Many requests added up, so its size says nothing about how long any one prompt was.
+    var combined = false
 }
 
 /// Usage summed per local day, tool, model, speed and prompt size.
@@ -80,6 +82,7 @@ final class Store {
         // Added in 1.1. Everything recorded before then came from Claude Code.
         try addColumn("tool TEXT NOT NULL DEFAULT 'claude'")
         try addColumn("recorded_cost REAL NOT NULL DEFAULT 0")
+        try addColumn("combined INTEGER NOT NULL DEFAULT 0")
     }
 
     private func addColumn(_ definition: String) throws {
@@ -133,8 +136,8 @@ final class Store {
         var ok = true
 
         if !rows.isEmpty, let stmt = prepare("""
-            INSERT INTO usage(key, ts, account, model, speed, input, output, cc5m, cc1h, cache_read, session, project, tool, recorded_cost)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            INSERT INTO usage(key, ts, account, model, speed, input, output, cc5m, cc1h, cache_read, session, project, tool, recorded_cost, combined)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(key) DO UPDATE SET
                 ts = MIN(ts, excluded.ts),
                 input = MAX(input, excluded.input),
@@ -159,6 +162,7 @@ final class Store {
                 sqlite3_bind_text(stmt, 12, r.project, -1, SQLITE_TRANSIENT)
                 sqlite3_bind_text(stmt, 13, r.tool.rawValue, -1, SQLITE_TRANSIENT)
                 sqlite3_bind_double(stmt, 14, r.recordedCost)
+                sqlite3_bind_int(stmt, 15, r.combined ? 1 : 0)
                 if sqlite3_step(stmt) != SQLITE_DONE { ok = false; break }
                 sqlite3_reset(stmt)
             }
@@ -218,7 +222,7 @@ final class Store {
     func aggregate(since: Int64, promptSizes: [Int]) -> [AggRow] {
         lock.lock(); defer { lock.unlock() }
         var out: [AggRow] = []
-        let tiers = promptSizes.sorted(by: >).map { "WHEN input + cc5m + cc1h + cache_read > \($0) THEN \($0)" }
+        let tiers = promptSizes.sorted(by: >).map { "WHEN combined = 0 AND input + cc5m + cc1h + cache_read > \($0) THEN \($0)" }
         let promptOver = tiers.isEmpty ? "0" : "CASE \(tiers.joined(separator: " ")) ELSE 0 END"
         guard let stmt = prepare("""
             SELECT date(ts, 'unixepoch', 'localtime') AS d, model, speed, \(promptOver) AS band,

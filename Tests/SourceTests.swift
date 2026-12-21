@@ -165,6 +165,22 @@ final class SourceTests: XCTestCase {
         XCTAssertEqual(scan(CopilotSource(root: dir.appendingPathComponent("copilot"))).reduce(0) { $0 + $1.input }, 255)
     }
 
+    func testCopilotTotalsArentPricedAsOneLongPrompt() throws {
+        let usage = #""inputTokens":1600000,"outputTokens":20000,"cacheReadTokens":1500000,"cacheWriteTokens":0"#
+        let prices = PriceTable.bundled(in: Bundle(for: Self.self))
+        func cost(_ event: String) throws -> Double {
+            try write([event], to: "copilot/one/events.jsonl")
+            _ = Scanner(store: store).scan(sources: [CopilotSource(root: dir.appendingPathComponent("copilot"))])
+            return store.aggregate(since: 0, promptSizes: prices.promptSizes).reduce(0) { $0 + (prices.cost($1) ?? 0) }
+        }
+        // GPT-5.4, per million: 100K input at $2.50, 1.5M cache reads at $0.25, 20K output at $15.
+        let total = try cost(#"{"type":"session.shutdown","id":"a","timestamp":"2026-12-01T12:01:00Z","data":{"modelMetrics":{"gpt-5.4":{"usage":{\#(usage)}}}}}"#)
+        XCTAssertEqual(total, 0.925, accuracy: 1e-9)
+        // One call that really was that long pays the long rates: $5, $0.50 and $22.50.
+        let both = try cost(#"{"type":"session.usage_record","id":"b","timestamp":"2026-12-01T12:02:00Z","data":{"usage":{"model":"gpt-5.4",\#(usage)}}}"#)
+        XCTAssertEqual(both - total, 1.7, accuracy: 1e-9)
+    }
+
     // MARK: OpenCode
 
     private func openCode(_ sql: String) throws {
