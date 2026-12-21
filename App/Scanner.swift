@@ -114,8 +114,14 @@ final class Scanner {
         var counts = tokenCounts(usage)
         // A request with server-side steps (compaction, fallback) itemizes each step.
         if let iterations = usage["iterations"] as? [[String: Any]], iterations.count > 1 {
-            counts = iterations.map(tokenCounts).reduce((0, 0, 0, 0, 0)) {
-                ($0.0 + $1.0, $0.1 + $1.1, $0.2 + $1.2, $0.3 + $1.3, $0.4 + $1.4)
+            counts = (0, 0, 0, 0, 0)
+            for step in iterations {
+                let c = tokenCounts(step)
+                counts.0 += c.0
+                counts.1 += c.1
+                counts.2 += c.2
+                counts.3 += c.3
+                counts.4 += c.4
             }
         }
         let (input, output, read, cc5m, cc1h) = counts

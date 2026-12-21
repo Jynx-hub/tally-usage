@@ -48,6 +48,14 @@ final class ScannerTests: XCTestCase {
         XCTAssertEqual([row.input, row.output, row.cc5m, row.cc1h, row.cacheRead, row.count], [10, 50, 100, 200, 1000, 1])
     }
 
+    func testAddsUpServerSideSteps() throws {
+        let step = #"{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}"#
+        try write(#"{"type":"assistant","timestamp":"2026-12-01T12:00:00Z","requestId":"r","message":{"id":"m","model":"claude-opus-5-6","usage":{"input_tokens":1,"output_tokens":2,"iterations":[\#(step),\#(step),\#(step)]}}}"# + "\n")
+        scan()
+        let row = try XCTUnwrap(total())
+        XCTAssertEqual([row.input, row.output, row.cacheRead, row.cc5m, row.cc1h], [3, 6, 9, 12, 0])
+    }
+
     func testRepeatedReplyCountsOnceAtItsLargest() throws {
         try write([reply(output: 5), reply(output: 50), reply(output: 20)].joined(separator: "\n") + "\n")
         try write(reply(output: 50) + "\n", to: "resumed.jsonl")
