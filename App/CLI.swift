@@ -96,7 +96,7 @@ struct MenuBarStrip: View {
             if let image = MenuBarBadge(snapshot: snapshot, now: now).image() {
                 Image(nsImage: image).renderingMode(.template)
             }
-            Text("Mon Dec 21  11:08 AM").font(.system(size: 13)).fixedSize()
+            Text(now.formatted(.dateTime.weekday().month().day().hour().minute()).replacingOccurrences(of: ",", with: "").replacingOccurrences(of: " at", with: " ")).font(.system(size: 13)).fixedSize()
         }
         .foregroundStyle(scheme == .dark ? Color.white : Color.black)
         .padding(.horizontal, 12)

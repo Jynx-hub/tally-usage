@@ -1,0 +1,50 @@
+<!doctype html>
+<!-- The README's MacBook picture. scripts/readme-images.sh renders it, light and dark (?dark),
+     around real screens drawn by `Tally --render-previews --sample`. -->
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Schibsted Grotesk"; src: url("../Resources/Fonts/SchibstedGrotesk.ttf"); font-weight: 400 900; }
+  :root { --wall: #e4dacb; --ink: #1f1b16; --muted: #5d554b; --rim: #a9a8a6; --edge: rgba(31, 27, 22, .14); --metal: linear-gradient(#d9d8d6, #b9b8b6 55%, #8f8e8c); --bar: #e9e7e4; }
+  .dark { --wall: #2a241d; --ink: #f4efe7; --muted: #b3a99c; --rim: #6d6c6b; --edge: rgba(255, 255, 255, .13); --metal: linear-gradient(#77767a, #5a595c 55%, #3a393b); --bar: #24262b; }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1000px; font-family: "Schibsted Grotesk"; color: var(--ink); }
+  .lid { width: 948px; margin: 0 auto; padding: 13px 13px 15px; background: #0b0b0c; border: 1.5px solid var(--rim); border-bottom: 0; border-radius: 24px 24px 0 0; }
+  .screen { position: relative; height: 578px; overflow: hidden; border-radius: 11px 11px 4px 4px; background: var(--wall); }
+  .bar { position: absolute; inset: 0 0 auto; height: 33px; background: var(--bar); font: 13px/33px system-ui; }
+  .bar span { float: left; margin-left: 18px; }
+  .bar b { font-weight: 600; }
+  .bar img { position: absolute; right: 0; top: 0; height: 33px; }
+  .notch { position: absolute; left: 50%; top: 0; width: 132px; height: 25px; margin-left: -66px; background: #0b0b0c; border-radius: 0 0 9px 9px; }
+  .words { position: absolute; left: 56px; top: 70px; }
+  .words img { display: block; width: 88px; margin: 0 0 14px -10px; }
+  h1 { font-size: 64px; font-weight: 500; letter-spacing: -.035em; line-height: 1; }
+  p { margin-top: 14px; width: 420px; font-size: 20px; line-height: 1.4; text-wrap: balance; color: var(--muted); }
+  .card { position: absolute; overflow: hidden; box-shadow: 0 0 0 1px var(--edge), 0 14px 36px rgba(31, 27, 22, .24); }
+  .dark .card { box-shadow: 0 0 0 1px var(--edge), 0 14px 36px rgba(0, 0, 0, .45); }
+  .card img { display: block; }
+  .popover { right: 12px; top: 39px; width: 380px; border-radius: 12px; }
+  .popover img { width: 100%; }
+  .widget { left: 56px; bottom: 49px; width: 364px; height: 170px; border-radius: 22px; }
+  .widget img { width: 412px; margin: -24px; }
+  .base { position: relative; height: 17px; background: var(--metal); border-radius: 2px 2px 13px 13px; }
+  .base i { position: absolute; left: 50%; top: 0; width: 150px; height: 7px; margin-left: -75px; background: rgba(0, 0, 0, .2); border-radius: 0 0 8px 8px; }
+</style>
+<body>
+  <div class="lid"><div class="screen">
+    <div class="bar"><span><b>Finder</b></span><span>File</span><span>Edit</span><span>View</span><span>Go</span><img data-shot="menubar"></div>
+    <div class="notch"></div>
+    <div class="words">
+      <img src="../Resources/Assets.xcassets/AppIcon.appiconset/icon_512@1x.png">
+      <h1>Tally</h1>
+      <p>What your Claude Code usage would cost at API prices, and how much of your limit is left.</p>
+    </div>
+    <div class="card widget"><img data-shot="widget-medium"></div>
+    <div class="card popover"><img data-shot="popover-expanded"></div>
+  </div></div>
+  <div class="base"><i></i></div>
+</body>
+<script>
+  const theme = location.search === "?dark" ? "dark" : "light";
+  document.documentElement.className = theme;
+  for (const img of document.querySelectorAll("[data-shot]")) img.src = `../build/previews/${img.dataset.shot}-${theme}.png`;
+</script>

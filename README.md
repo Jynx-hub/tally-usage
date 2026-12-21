@@ -1,13 +1,7 @@
-<p align="center"><img src="Resources/Assets.xcassets/AppIcon.appiconset/icon_128@2x.png" width="112" alt=""></p>
-
-<h1 align="center">Tally</h1>
-
-<p align="center">See what your Claude Code usage would cost at API prices, and how much of your weekly limit is left.<br>A macOS menu bar app and desktop widget.</p>
-
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/popover-expanded-dark.png">
-    <img src="docs/popover-expanded-light.png" width="380" alt="Tally's menu bar window: today's cost, 5-hour and weekly limits, 30 days of bars, and one day split by model">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.png">
+    <img src="docs/hero-light.png" width="100%" alt="Tally on a MacBook: the menu bar window shows today's cost, the 5-hour and weekly limits, 30 days of bars and one day split by model, with the medium widget on the desktop">
   </picture>
 </p>
 
@@ -68,13 +62,6 @@ Limits show up within a minute of Claude's next reply in a terminal session. If 
 
 Right-click the desktop, choose **Edit Widgets**, and search for Tally. It comes in small, medium and large. The widget updates while the app is running, so turn on **Open at login** in Tally's `•••` menu.
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/widget-medium-dark.png">
-    <img src="docs/widget-medium-light.png" width="412" alt="The medium widget: today's cost, month and 30-day totals, two weeks of bars and the weekly limit">
-  </picture>
-</p>
-
 > [!NOTE]
 > The widget hasn't been confirmed in the widget gallery with the downloaded, un-notarized app. If it doesn't show up for you, please [open an issue](https://github.com/Jynx-hub/tally-usage/issues) with your macOS version.
 
@@ -127,7 +114,7 @@ xcodebuild test -project Tally.xcodeproj -scheme Tally -destination "platform=ma
 | `scripts/build.sh` | Builds the app, and can install or zip it |
 | `scripts/verify.py` | Recomputes your daily costs without the app's code and compares them |
 
-`Tally --render-previews <folder> --sample` draws every screen to PNG files with made-up numbers. The images above come from it.
+`Tally --render-previews <folder> --sample` draws every screen to PNG files with made-up numbers. `scripts/readme-images.sh` puts them on the MacBook at the top of this page.
 
 ## License
 
