@@ -244,6 +244,28 @@ final class SourceTests: XCTestCase {
         XCTAssertEqual(scan(OpenCodeSource(root: dir.appendingPathComponent("opencode"))).first?.count, 3)
     }
 
+    func testOpenCodeForkIsntCountedAgainOnceItsParentIsDeleted() throws {
+        let source = OpenCodeSource(root: dir.appendingPathComponent("opencode"))
+        let reply = #"{"role":"assistant","modelID":"gpt-5.4","cost":0.5,\#(tokens)}"#
+        try openCode("""
+            CREATE TABLE message(id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
+            INSERT INTO message VALUES ('msg_1','s',1796126400000,0,'\(reply)');
+            CREATE TABLE session_v2(id TEXT, fork_session_id TEXT, fork_boundary TEXT);
+            CREATE TABLE session_message(id TEXT, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, data TEXT);
+            INSERT INTO session_v2 VALUES ('t',NULL,NULL);
+            INSERT INTO session_message VALUES ('msg_2','t','assistant',1,1796126500000,'\(reply.replacingOccurrences(of: "1796126400000", with: "1796126500000"))');
+            """)
+        XCTAssertEqual(scan(source).first?.count, 2)
+        // Both sessions are forked and deleted between two passes, and one fork goes on.
+        try openCode("""
+            UPDATE message SET id = 'msg_8', session_id = 'fork';
+            UPDATE session_v2 SET id = 'fork2', fork_session_id = 't', fork_boundary = '{"type":"through","messageID":"msg_2"}';
+            UPDATE session_message SET id = 'msg_9_1', session_id = 'fork2';
+            INSERT INTO message VALUES ('msg_a','fork',1796126600000,0,'\(reply.replacingOccurrences(of: "1796126400000", with: "1796126600000"))');
+            """)
+        XCTAssertEqual(scan(source).first?.count, 3)
+    }
+
     func testLockedOpenCodeDatabaseIsTriedAgain() throws {
         let source = OpenCodeSource(root: dir.appendingPathComponent("opencode"))
         try openCode(#"CREATE TABLE message(id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT); INSERT INTO message VALUES ('m1','s',1796126400000,0,'{"role":"assistant","modelID":"gpt-5.4",\#(tokens)}')"#)

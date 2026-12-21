@@ -34,7 +34,8 @@ struct OpenCodeSource: UsageSource {
 
         var reading = Reading(offset: offset)
         let since = max(offset - 2 * 86_400_000, 0)
-        // A forked session in version 1 holds exact copies of its parent's messages under later IDs.
+        // A forked session holds copies of its parent's messages under later IDs. `Store.commit` catches
+        // the ones whose parent was deleted after an earlier pass.
         var firsts: [String: UsageRow] = [:]
         // Version 1 keeps messages in `message`, version 2 in `session_message`. An upgraded
         // database can hold both, with the same IDs.
@@ -56,9 +57,9 @@ struct OpenCodeSource: UsageSource {
                     reading.bytes += Int64(data.utf8.count)
                     let copied = copies[session].map { sqlite3_column_int64(stmt, 5) <= $0 } ?? false
                     if !copied, let message = (try? JSONSerialization.jsonObject(with: Data(data.utf8))) as? [String: Any],
-                       let row = Self.row(from: message, id: id, session: session, type: text(stmt, 4) ?? "", created: created) {
-                        let content = "\(created) \(row.model) \(row.input) \(row.output) \(row.cc5m) \(row.cacheRead) \(row.recordedCost)"
-                        if firsts[content].map({ row.key < $0.key }) ?? true { firsts[content] = row }
+                       var row = Self.row(from: message, id: id, session: session, type: text(stmt, 4) ?? "", created: created) {
+                        row.content = "\(created) \(row.model) \(row.input) \(row.output) \(row.cc5m) \(row.cacheRead) \(row.recordedCost)"
+                        if firsts[row.content].map({ row.key < $0.key }) ?? true { firsts[row.content] = row }
                     }
                 }
                 step = sqlite3_step(stmt)

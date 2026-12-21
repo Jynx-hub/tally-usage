@@ -31,6 +31,8 @@ struct UsageRow {
     var recordedCost = 0.0
     /// Many requests added up, so its size says nothing about how long any one prompt was.
     var combined = false
+    /// Set by tools that copy replies under new IDs: what a copy has in common with its original.
+    var content = ""
 }
 
 /// Usage summed per local day, tool, model, speed and prompt size.
@@ -83,6 +85,7 @@ final class Store {
         try addColumn("tool TEXT NOT NULL DEFAULT 'claude'")
         try addColumn("recorded_cost REAL NOT NULL DEFAULT 0")
         try addColumn("combined INTEGER NOT NULL DEFAULT 0")
+        try addColumn("content TEXT NOT NULL DEFAULT ''")
     }
 
     private func addColumn(_ definition: String) throws {
@@ -135,9 +138,11 @@ final class Store {
         guard sqlite3_exec(db, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { return false }
         var ok = true
 
+        // A copy has a later ID than its original, which may have been deleted since it was saved here.
         if !rows.isEmpty, let stmt = prepare("""
-            INSERT INTO usage(key, ts, account, model, speed, input, output, cc5m, cc1h, cache_read, session, project, tool, recorded_cost, combined)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            INSERT INTO usage(key, ts, account, model, speed, input, output, cc5m, cc1h, cache_read, session, project, tool, recorded_cost, combined, content)
+            SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16
+            WHERE ?16 = '' OR NOT EXISTS (SELECT 1 FROM usage WHERE ts = ?2 AND content = ?16 AND key < ?1)
             ON CONFLICT(key) DO UPDATE SET
                 ts = MIN(ts, excluded.ts),
                 input = MAX(input, excluded.input),
@@ -145,7 +150,8 @@ final class Store {
                 cc5m = MAX(cc5m, excluded.cc5m),
                 cc1h = MAX(cc1h, excluded.cc1h),
                 cache_read = MAX(cache_read, excluded.cache_read),
-                recorded_cost = MAX(recorded_cost, excluded.recorded_cost)
+                recorded_cost = MAX(recorded_cost, excluded.recorded_cost),
+                content = excluded.content
             """) {
             for r in rows {
                 sqlite3_bind_text(stmt, 1, r.key, -1, SQLITE_TRANSIENT)
@@ -163,6 +169,7 @@ final class Store {
                 sqlite3_bind_text(stmt, 13, r.tool.rawValue, -1, SQLITE_TRANSIENT)
                 sqlite3_bind_double(stmt, 14, r.recordedCost)
                 sqlite3_bind_int(stmt, 15, r.combined ? 1 : 0)
+                sqlite3_bind_text(stmt, 16, r.content, -1, SQLITE_TRANSIENT)
                 if sqlite3_step(stmt) != SQLITE_DONE { ok = false; break }
                 sqlite3_reset(stmt)
             }
