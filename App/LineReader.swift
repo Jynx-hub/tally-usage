@@ -23,24 +23,29 @@ enum LineReader {
             body(p, len, offset)
         }
 
-        while true {
-            guard let chunk = try? fh.read(upToCount: 8 << 20), !chunk.isEmpty else { break }
-            bytesRead += Int64(chunk.count)
-            var buf = carry
-            buf.append(chunk)
-            var lineStart = 0
-            buf.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-                guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return }
-                let n = raw.count
-                while lineStart < n {
-                    guard let nl = memchr(base + lineStart, 0x0A, n - lineStart) else { break }
-                    let lineEnd = base.distance(to: nl.assumingMemoryBound(to: UInt8.self))
-                    visit(base + lineStart, lineEnd - lineStart, consumed + Int64(lineStart))
-                    lineStart = lineEnd + 1
+        // FileHandle hands back autoreleased Data, and nothing drains it while a scan's threads are
+        // busy: without a pool per chunk, every chunk of a file stays in memory until the scan ends.
+        var more = true
+        while more {
+            autoreleasepool {
+                guard let chunk = try? fh.read(upToCount: 8 << 20), !chunk.isEmpty else { more = false; return }
+                bytesRead += Int64(chunk.count)
+                // One buffer, kept: a fresh copy per chunk leaves freed memory behind faster than macOS takes it back.
+                carry.append(chunk)
+                var lineStart = 0
+                carry.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+                    guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return }
+                    let n = raw.count
+                    while lineStart < n {
+                        guard let nl = memchr(base + lineStart, 0x0A, n - lineStart) else { break }
+                        let lineEnd = base.distance(to: nl.assumingMemoryBound(to: UInt8.self))
+                        visit(base + lineStart, lineEnd - lineStart, consumed + Int64(lineStart))
+                        lineStart = lineEnd + 1
+                    }
                 }
+                consumed += Int64(lineStart)
+                carry.removeSubrange(0..<lineStart)
             }
-            consumed += Int64(lineStart)
-            carry = buf.subdata(in: lineStart..<buf.count)
         }
 
         if !carry.isEmpty, carry.last == UInt8(ascii: "}"), let brace = carry.firstIndex(of: UInt8(ascii: "{")),

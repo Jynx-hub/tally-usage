@@ -65,7 +65,8 @@ final class Scanner {
 
         DispatchQueue.concurrentPerform(iterations: work.count) { i in
             let w = work[i]
-            let (rows, offset, bytes) = parse(w)
+            // One file's temporaries are freed before the next: this closure's threads never drain a pool.
+            let (rows, offset, bytes) = autoreleasepool { parse(w) }
             lock.lock()
             pendingRows.append(contentsOf: rows)
             pendingFiles.append(FileState(path: w.path, inode: w.inode, size: w.size, mtime: w.mtime, offset: offset))
