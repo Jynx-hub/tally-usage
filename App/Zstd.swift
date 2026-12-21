@@ -7,12 +7,14 @@ final class ZstdReader {
     private let stream: OpaquePointer
     private var input = Data()
     private var position = 0
-    /// True when the file is damaged or cut short.
+    /// True when the file is damaged, cut short or can't be read.
     private(set) var failed = false
     private var midFrame = false
 
-    init?(path: String) {
-        guard let file = FileHandle(forReadingAtPath: path), let stream = ZSTD_createDStream() else { return nil }
+    convenience init?(path: String) { self.init(file: FileHandle(forReadingAtPath: path)) }
+
+    init?(file: FileHandle?) {
+        guard let file, let stream = ZSTD_createDStream() else { return nil }
         self.file = file
         self.stream = stream
     }
@@ -29,7 +31,9 @@ final class ZstdReader {
         while written == 0 {
             if position == input.count {
                 // The pool frees FileHandle's autoreleased Data as soon as `input` lets go of it.
-                input = autoreleasepool { (try? file.read(upToCount: 1 << 20)) ?? Data() }
+                input = autoreleasepool {
+                    do { return try file.read(upToCount: 1 << 20) ?? Data() } catch { failed = true; return Data() }
+                }
                 position = 0
                 if input.isEmpty {
                     failed = failed || midFrame

@@ -38,8 +38,10 @@ struct OpenCodeSource: UsageSource {
         var firsts: [String: UsageRow] = [:]
         // Version 1 keeps messages in `message`, version 2 in `session_message`. An upgraded
         // database can hold both, with the same IDs.
-        for (table, type) in [("message", "''"), ("session_message", "type")] where hasTable(table, db) {
-            let copies = table == "session_message" ? forkCopies(db) : [:]
+        for (table, type) in [("message", "''"), ("session_message", "type")] {
+            guard let exists = hasTable(table, db) else { return Reading(failed: true) }
+            if !exists { continue }
+            guard let copies = table == "session_message" ? forkCopies(db) : [:] else { return Reading(failed: true) }
             let seq = copies.isEmpty ? "0" : "seq"
             var stmt: OpaquePointer?
             defer { sqlite3_finalize(stmt) }
@@ -86,31 +88,40 @@ struct OpenCodeSource: UsageSource {
                         recordedCost: max(message.double("cost") ?? 0, 0))
     }
 
-    /// Version 2 records where each session was forked. Returns the `seq` of the last copy in each fork.
-    private func forkCopies(_ db: OpaquePointer?) -> [String: Int64] {
+    /// Version 2 records where each session was forked. Returns the `seq` of the last copy in each fork,
+    /// or nil when the database can't be read right now.
+    private func forkCopies(_ db: OpaquePointer?) -> [String: Int64]? {
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
-        // Fails, leaving no forks, on databases from before forks were recorded this way.
-        guard sqlite3_prepare_v2(db, """
+        let prepared = sqlite3_prepare_v2(db, """
             SELECT f.id, CASE json_extract(f.fork_boundary, '$.type')
                 WHEN 'through' THEN b.seq
                 WHEN 'before' THEN (SELECT MAX(seq) FROM session_message WHERE session_id = b.session_id AND seq < b.seq)
                 END
             FROM session_v2 f JOIN session_message b
                 ON b.session_id = f.fork_session_id AND b.id = json_extract(f.fork_boundary, '$.messageID')
-            """, -1, &stmt, nil) == SQLITE_OK else { return [:] }
+            """, -1, &stmt, nil)
+        // SQLITE_ERROR is a missing column: a database from before forks were recorded this way.
+        guard prepared == SQLITE_OK else { return prepared == SQLITE_ERROR ? [:] : nil }
         var out: [String: Int64] = [:]
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        var step = sqlite3_step(stmt)
+        while step == SQLITE_ROW {
             if let id = text(stmt, 0), sqlite3_column_type(stmt, 1) != SQLITE_NULL { out[id] = sqlite3_column_int64(stmt, 1) }
+            step = sqlite3_step(stmt)
         }
-        return out
+        return step == SQLITE_DONE ? out : nil
     }
 
-    private func hasTable(_ name: String, _ db: OpaquePointer?) -> Bool {
+    /// Nil when the database can't be read right now, such as while another program has it locked.
+    private func hasTable(_ name: String, _ db: OpaquePointer?) -> Bool? {
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
-        return sqlite3_prepare_v2(db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '\(name)'", -1, &stmt, nil) == SQLITE_OK
-            && sqlite3_step(stmt) == SQLITE_ROW
+        guard sqlite3_prepare_v2(db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '\(name)'", -1, &stmt, nil) == SQLITE_OK else { return nil }
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW: return true
+        case SQLITE_DONE: return false
+        default: return nil
+        }
     }
 
     private func text(_ stmt: OpaquePointer?, _ column: Int32) -> String? {

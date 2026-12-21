@@ -93,6 +93,14 @@ final class SourceTests: XCTestCase {
         XCTAssertTrue(store.fileStates().isEmpty)
     }
 
+    func testUnreadableCompressedSessionIsTriedAgain() throws {
+        try write(Zstd.compress(Data("hello".utf8)), to: "a.zst")
+        // Reading a file opened for writing fails at once, like a disk error on the first read.
+        let reader = try XCTUnwrap(ZstdReader(file: FileHandle(forWritingAtPath: dir.appendingPathComponent("a.zst").path)))
+        XCTAssertNil(reader.next())
+        XCTAssertTrue(reader.failed)
+    }
+
     func testCodexPrefersPerRequestRecords() throws {
         func record(_ id: String) -> String {
             #"{"timestamp":"2026-12-01T12:00:09.000Z","type":"token_usage_record","payload":{"response_id":"\#(id)","usage":{"input_tokens":1000,"cached_input_tokens":600,"cache_write_input_tokens":100,"output_tokens":50}}}"#
@@ -234,6 +242,18 @@ final class SourceTests: XCTestCase {
               ('u','s','user',2,1796126400000,'{}');
             """)
         XCTAssertEqual(scan(OpenCodeSource(root: dir.appendingPathComponent("opencode"))).first?.count, 3)
+    }
+
+    func testLockedOpenCodeDatabaseIsTriedAgain() throws {
+        let source = OpenCodeSource(root: dir.appendingPathComponent("opencode"))
+        try openCode(#"CREATE TABLE message(id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT); INSERT INTO message VALUES ('m1','s',1796126400000,0,'{"role":"assistant","modelID":"gpt-5.4",\#(tokens)}')"#)
+        var other: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(dir.appendingPathComponent("opencode/opencode.db").path, &other), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(other, "BEGIN EXCLUSIVE", nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(scan(source).count, 0)
+        XCTAssertTrue(store.fileStates().isEmpty, "not marked as read")
+        sqlite3_close(other)
+        XCTAssertEqual(scan(source).first?.count, 1)
     }
 
     // MARK: History
