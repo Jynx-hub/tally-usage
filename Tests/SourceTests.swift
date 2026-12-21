@@ -1,7 +1,8 @@
 import SQLite3
 import XCTest
 
-/// The tools other than Claude Code, on lines cut down from real sessions.
+/// The tools other than Claude Code. Codex lines are cut down from real sessions; the rest follow
+/// each tool's published format.
 final class SourceTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_796_130_000)  // 2026-12-01
     private var dir: URL!
@@ -122,6 +123,101 @@ final class SourceTests: XCTestCase {
         try write([meta("b"), weekly], to: "codex/sessions/rollout-b.jsonl")
         scan(codex())
         XCTAssertEqual(store.limits(now: now).map(\.kind), ["seven_day"])
+    }
+
+    // MARK: Gemini CLI
+
+    private func gemini(_ id: String, output: Int = 10) -> String {
+        #"{"id":"\#(id)","timestamp":"2026-12-01T12:00:00.000Z","type":"gemini","content":"hi","model":"gemini-3.8-flash","tokens":{"input":100,"output":\#(output),"cached":40,"thoughts":5,"tool":3,"total":118}}"#
+    }
+
+    func testGeminiBothFormats() throws {
+        try write([#"{"sessionId":"s","startTime":"2026-12-01T12:00:00.000Z"}"#, #"{"id":"u","type":"user","content":"\"tokens\""}"#,
+                   gemini("1", output: 2), gemini("1"), #"{"$set":{"messages":[\#(gemini("1"))]}}"#], to: "gemini/abc/chats/session-1.jsonl")
+        try write([#"{"sessionId":"t","messages":[\#(gemini("1")),\#(gemini("2"))]}"#], to: "gemini/abc/chats/session-0.json")
+        try write(["[]"], to: "gemini/abc/logs.json")
+        let row = try XCTUnwrap(scan(GeminiSource(root: dir.appendingPathComponent("gemini"))).first)
+        XCTAssertEqual(counts(row), [126, 30, 0, 80, 2])
+    }
+
+    // MARK: Copilot CLI
+
+    func testCopilotCountsEachCallOnce() throws {
+        let call = #"{"type":"session.usage_record","id":"e1","timestamp":"2026-12-01T12:00:00Z","data":{"usage":{"model":"claude-sonnet-4.5-1m","inputTokens":1000,"outputTokens":50,"cacheReadTokens":600,"cacheWriteTokens":100,"reasoningTokens":20,"accounting":{"sourceSessionId":"one","sequence":1}}}}"#
+        let close = #"{"type":"session.shutdown","id":"e2","timestamp":"2026-12-01T12:01:00Z","data":{"modelMetrics":{"claude-sonnet-4.5":{"usage":{"inputTokens":1000,"outputTokens":50}}}}}"#
+        try write([call, close], to: "copilot/one/events.jsonl")
+        try write([call], to: "copilot/two/events.jsonl")
+        let rows = scan(CopilotSource(root: dir.appendingPathComponent("copilot")))
+        XCTAssertEqual(rows.map(counts), [[300, 50, 100, 600, 1]])
+        XCTAssertEqual(rows.first?.model, "claude-sonnet-4.5")
+    }
+
+    func testCopilotOlderSessionsUseTheChangeInTotals() throws {
+        func close(_ id: String, input: Int, output: Int) -> String {
+            #"{"type":"session.shutdown","id":"\#(id)","timestamp":"2026-12-01T12:01:00Z","data":{"modelMetrics":{"gpt-5.4":{"usage":{"inputTokens":\#(input),"outputTokens":\#(output),"cacheReadTokens":0,"cacheWriteTokens":0}}}}}"#
+        }
+        try write([close("a", input: 100, output: 10), close("b", input: 250, output: 30)], to: "copilot/one/events.jsonl")
+        XCTAssertEqual(scan(CopilotSource(root: dir.appendingPathComponent("copilot"))).map(counts), [[250, 30, 0, 0, 2]])
+
+        // Resumed after an update: the old totals stay, and later ones repeat calls logged one by one.
+        let call = #"{"type":"session.usage_record","id":"c","timestamp":"2026-12-02T12:00:00Z","data":{"usage":{"model":"gpt-5.4","inputTokens":5,"outputTokens":1}}}"#
+        try write([close("a", input: 100, output: 10), close("b", input: 250, output: 30), call, close("d", input: 255, output: 31)], to: "copilot/one/events.jsonl")
+        XCTAssertEqual(scan(CopilotSource(root: dir.appendingPathComponent("copilot"))).reduce(0) { $0 + $1.input }, 255)
+    }
+
+    // MARK: OpenCode
+
+    private func openCode(_ sql: String) throws {
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("opencode"), withIntermediateDirectories: true)
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        XCTAssertEqual(sqlite3_open(dir.appendingPathComponent("opencode/opencode.db").path, &db), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK, String(cString: sqlite3_errmsg(db)))
+    }
+
+    private let tokens = #""tokens":{"input":100,"output":10,"reasoning":5,"cache":{"read":40,"write":20}},"time":{"created":1796126400000}"#
+
+    func testOpenCodeVersion1() throws {
+        let source = OpenCodeSource(root: dir.appendingPathComponent("opencode"))
+        try openCode("""
+            CREATE TABLE message(id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
+            INSERT INTO message VALUES
+              ('m1','s',1796126400000,0,'{"role":"assistant","modelID":"some-new-model","providerID":"x","cost":0.5,\(tokens)}'),
+              ('m2','s',1796126400000,0,'{"role":"user"}'),
+              ('m3','s',1796126400000,0,'{"role":"assistant","modelID":"opus","providerID":"claude-agent",\(tokens)}');
+            """)
+        let row = try XCTUnwrap(scan(source).first)
+        XCTAssertEqual(counts(row), [100, 15, 20, 40, 1])
+        XCTAssertEqual(row.recordedCost, 0.5)
+        // A reply that was still streaming on the last pass fills in later.
+        try openCode(#"INSERT INTO message VALUES ('m4','s',1796126300000,0,'{"role":"assistant","modelID":"some-new-model",\#(tokens)}')"#)
+        XCTAssertEqual(scan(source).first?.count, 2)
+    }
+
+    func testOpenCodeVersion1SkipsForkCopies() throws {
+        let data = #"{"role":"assistant","modelID":"gpt-5.4","cost":0.5,\#(tokens)}"#
+        try openCode("""
+            CREATE TABLE message(id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
+            INSERT INTO message VALUES ('msg_9','fork',1796126400000,0,'\(data)'), ('msg_1','s',1796126400000,0,'\(data)'),
+              ('msg_2','s',1796126400500,0,'\(data.replacingOccurrences(of: "1796126400000", with: "1796126400500"))');
+            """)
+        XCTAssertEqual(scan(OpenCodeSource(root: dir.appendingPathComponent("opencode"))).first?.count, 2)
+    }
+
+    func testOpenCodeVersion2SkipsForkCopies() throws {
+        func data(_ time: Int) -> String {
+            #"{"model":{"id":"gpt-5.4","providerID":"openai"},\#(tokens)}"#.replacingOccurrences(of: "1796126400000", with: String(time))
+        }
+        try openCode("""
+            CREATE TABLE session_v2(id TEXT, fork_session_id TEXT, fork_boundary TEXT);
+            CREATE TABLE session_message(id TEXT, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, data TEXT);
+            INSERT INTO session_v2 VALUES ('s',NULL,NULL), ('f','s','{"type":"before","messageID":"b"}');
+            INSERT INTO session_message VALUES
+              ('a','s','assistant',1,1796126400000,'\(data(1796126400000))'), ('b','s','assistant',4,1796126400100,'\(data(1796126400100))'),
+              ('a2','f','assistant',1,1796126400200,'\(data(1796126400200))'), ('c','f','assistant',5,1796126400300,'\(data(1796126400300))'),
+              ('u','s','user',2,1796126400000,'{}');
+            """)
+        XCTAssertEqual(scan(OpenCodeSource(root: dir.appendingPathComponent("opencode"))).first?.count, 3)
     }
 
     // MARK: History

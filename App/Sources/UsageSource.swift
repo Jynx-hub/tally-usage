@@ -50,7 +50,7 @@ extension UsageSource {
 }
 
 enum Sources {
-    static let all: [UsageSource] = [ClaudeSource(), CodexSource()]
+    static let all: [UsageSource] = [ClaudeSource(), CodexSource(), GeminiSource(), OpenCodeSource(), CopilotSource()]
 
     static var home: URL { URL(fileURLWithPath: NSHomeDirectory()) }
 

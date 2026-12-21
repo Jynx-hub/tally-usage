@@ -216,7 +216,8 @@ extension Snapshot {
     static func sample(_ tools: [Tool]) -> Snapshot {
         let models: [Tool: [String]] = [
             .claude: ["claude-opus-5-6", "claude-sonnet-5-6"] + (tools.count == 1 ? ["claude-haiku-5-5"] : []),
-            .codex: ["gpt-6.2-sol"],
+            .codex: ["gpt-6.2-sol"], .gemini: ["gemini-3.8-flash"],
+            .opencode: ["claude-sonnet-5-6"], .copilot: ["gpt-6.1-terra"],
         ]
         let limits: [Tool: (five: Double, week: Double, resets: Double)] = [.claude: (38, 62, 3), .codex: (12, 24, 5)]
         func share(_ tool: Tool) -> Double {

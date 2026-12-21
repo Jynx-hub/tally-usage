@@ -24,6 +24,7 @@ final class SnapshotTests: XCTestCase {
         XCTAssertEqual(Fmt.modelName("claude-haiku-4-5-20251001"), "Haiku 4.5")
         XCTAssertEqual(Fmt.modelName("anthropic/claude-sonnet-4.5"), "Sonnet 4.5")
         XCTAssertEqual(Fmt.modelName("gpt-5.1-codex-max"), "GPT-5.1 Codex Max")
+        XCTAssertEqual(Fmt.modelName("gemini-3.1-pro-preview"), "Gemini 3.1 Pro")
     }
 
     func testSnapshotSavedByVersion1StillLoads() throws {
@@ -47,12 +48,14 @@ final class SnapshotTests: XCTestCase {
     }
 
     func testTabsAddUpAndMenuBarFollows() {
-        let s = Snapshot.sample
+        let s = Snapshot.sample([.claude, .codex, .gemini])
         XCTAssertEqual(s.tabs.reduce(0) { $0 + $1.snapshot.last30 }, s.last30, accuracy: 0.001)
         XCTAssertEqual(s.listedLimits.map { $0.label(named: true) }, ["Claude · Week", "Codex · Week"])
         func menuBar(_ tab: Tool?) -> String { MenuBarBadge(snapshot: s, tab: tab, now: Date()).spoken }
         XCTAssertEqual(menuBar(nil), "Claude 62%", "the limit closest to running out")
         XCTAssertEqual(menuBar(.codex), "Codex 24%")
+        XCTAssertEqual(menuBar(.gemini), "Gemini $4.12")
+        XCTAssertEqual(menuBar(.copilot), "Claude 62%", "a tool that's no longer in use")
     }
 
     func testTabsRollOverAtMidnightToo() {

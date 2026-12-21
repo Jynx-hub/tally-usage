@@ -4,7 +4,7 @@ import Foundation
 ///
 /// To add one: a case here, a `UsageSource` in App/Sources, and its models in App/pricing.json.
 enum Tool: String, Codable, CaseIterable, Identifiable {
-    case claude, codex
+    case claude, codex, gemini, opencode, copilot
 
     var id: String { rawValue }
 
@@ -12,6 +12,9 @@ enum Tool: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .claude: return "Claude"
         case .codex: return "Codex"
+        case .gemini: return "Gemini"
+        case .opencode: return "OpenCode"
+        case .copilot: return "Copilot"
         }
     }
 }

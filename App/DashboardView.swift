@@ -123,7 +123,7 @@ struct DashboardView: View {
     private func noHistory(_ p: Palette) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("No usage yet").font(TallyFont.ui(13, .medium)).foregroundStyle(p.ink)
-            Text("Tally reads the logs that Claude Code and Codex keep on this Mac. Use either one and it shows up here within a minute.")
+            Text("Tally reads the logs that Claude Code, Codex, Gemini CLI, OpenCode and Copilot CLI keep on this Mac. Use any of them and it shows up here within a minute.")
                 .font(TallyFont.ui(11)).foregroundStyle(p.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }

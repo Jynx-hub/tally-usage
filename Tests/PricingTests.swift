@@ -43,10 +43,15 @@ final class PricingTests: XCTestCase {
     }
 
     func testEachModelHasItsOwnLongPromptSize() throws {
-        XCTAssertEqual(base.promptSizes.sorted(), [100_000, 272_000])
+        XCTAssertEqual(base.promptSizes.sorted(), [100_000, 200_000, 272_000])
         // GPT-5.6 Sol: input 5 + output 30 + 5m write 6.25 + 1h write 10 + cache read 0.50
         XCTAssertEqual(try XCTUnwrap(base.cost(row("gpt-5.6-sol", over: 200_000))), 51.75, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(base.cost(row("gpt-5.6-sol", over: 272_000))), 88.5, accuracy: 1e-9)
+    }
+
+    func testAnnouncedPriceChangeStartsOnItsDay() throws {
+        let before = try XCTUnwrap(base.cost(row("gemini-3.8-flash", day: "2026-12-31")))
+        XCTAssertEqual(try XCTUnwrap(base.cost(row("gemini-3.8-flash", day: "2027-01-01"))), before * 2, accuracy: 1e-9)
     }
 
     func testRecordedCostIsUsedOnlyWithoutAPrice() {
