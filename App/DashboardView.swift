@@ -17,14 +17,20 @@ struct DashboardView: View {
         VStack(alignment: .leading, spacing: 0) {
             if let s = engine.snapshot?.rolled(to: now), s.historyStart == nil, engine.progress == nil {
                 noHistory(p)
-            } else if let s = engine.snapshot?.rolled(to: now) {
+            } else if let all = engine.snapshot?.rolled(to: now) {
+                let s = all.view(engine.tab)
+                if !all.tabs.isEmpty {
+                    ToolSwitcher(tools: all.tabs.map(\.tool), selection: $engine.tab)
+                        .padding(.horizontal, 8)
+                        .padding(.top, 8)
+                }
                 header(s, p)
                     .padding(.horizontal, 16)
-                    .padding(.top, 16)
+                    .padding(.top, all.tabs.isEmpty ? 16 : 12)
                     .padding(.bottom, 16)
                 if !s.limits.isEmpty {
                     VStack(spacing: 14) {
-                        ForEach(s.limits) { LimitRow(window: $0, now: now) }
+                        ForEach(s.listedLimits) { LimitRow(window: $0, now: now, named: !s.tabs.isEmpty) }
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 16)
@@ -106,8 +112,8 @@ struct DashboardView: View {
 
     private func firstRun(_ p: Palette) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Reading your Claude Code history").font(TallyFont.ui(13, .medium)).foregroundStyle(p.ink)
-            Text("The first pass reads every transcript once and takes about a minute.")
+            Text("Reading your history").font(TallyFont.ui(13, .medium)).foregroundStyle(p.ink)
+            Text("The first pass reads every session once and takes about a minute.")
                 .font(TallyFont.ui(11)).foregroundStyle(p.muted)
             LimitBar(used: engine.progress ?? 0, elapsed: nil, palette: p)
         }
@@ -116,8 +122,8 @@ struct DashboardView: View {
 
     private func noHistory(_ p: Palette) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("No Claude Code usage yet").font(TallyFont.ui(13, .medium)).foregroundStyle(p.ink)
-            Text("Tally reads the transcripts in ~/.claude on this Mac. Use Claude Code and your spend shows up here within a minute.")
+            Text("No usage yet").font(TallyFont.ui(13, .medium)).foregroundStyle(p.ink)
+            Text("Tally reads the logs that Claude Code and Codex keep on this Mac. Use either one and it shows up here within a minute.")
                 .font(TallyFont.ui(11)).foregroundStyle(p.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -132,7 +138,7 @@ struct DashboardView: View {
                 Text("Price overrides ignored")
                     .font(TallyFont.ui(11)).foregroundStyle(p.accent)
                     .help("price-overrides.json isn't valid JSON, so Tally is using its built-in prices.")
-            } else if let s = engine.snapshot, !s.unpricedModels.isEmpty {
+            } else if let s = engine.snapshot?.view(engine.tab), !s.unpricedModels.isEmpty {
                 Text("\(s.unpricedModels.count) unpriced")
                     .font(TallyFont.ui(11)).foregroundStyle(p.accent)
                     .help("No price for \(s.unpricedModels.joined(separator: ", ")). It counts as $0 until you add one under Change prices.")
@@ -148,8 +154,8 @@ struct DashboardView: View {
                 Toggle("Open at login", isOn: Binding(get: { engine.opensAtLogin },
                                                        set: { engine.setOpensAtLogin($0) }))
                 Button("Change prices…") { engine.openPriceOverrides() }
-                if engine.snapshot?.limits.isEmpty ?? true {
-                    Button("Set up weekly limit…") { engine.openLimitSetup() }
+                if needsLimitSetup {
+                    Button("Show Claude limits…") { engine.openLimitSetup() }
                 }
                 Divider()
                 Button("Quit Tally") { NSApp.terminate(nil) }
@@ -165,6 +171,12 @@ struct DashboardView: View {
         .padding(.vertical, 9)
     }
 
+    /// Only Claude Code needs help sharing its limits. Codex writes them to its logs.
+    private var needsLimitSetup: Bool {
+        guard let s = engine.snapshot else { return false }
+        return s.tools.contains(.claude) && !s.limits.contains { $0.tool == .claude }
+    }
+
     private var statusText: String {
         if let progress = engine.progress { return "Indexing \(Int(progress * 100))%" }
         if let t = engine.lastScan { return "Updated \(Fmt.time(t))" }
@@ -173,6 +185,36 @@ struct DashboardView: View {
 
     private func toggle(_ day: String) {
         withAnimation(.easeOut(duration: 0.15)) { expanded = expanded == day ? nil : day }
+    }
+}
+
+/// All, then one tab per tool in use. Shown only when there's more than one.
+private struct ToolSwitcher: View {
+    let tools: [Tool]
+    @Binding var selection: Tool?
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(spacing: 2) {
+            tab("All", nil)
+            ForEach(tools) { tab($0.name, $0) }
+        }
+    }
+
+    private func tab(_ label: String, _ tool: Tool?) -> some View {
+        let p = Palette.of(scheme)
+        // A remembered tool that's no longer in use falls back to All.
+        let isOn = tool == selection || tool == nil && !tools.contains { $0 == selection }
+        return Button { selection = tool } label: {
+            Text(label).font(TallyFont.ui(12, .medium)).foregroundStyle(isOn ? p.ink : p.muted)
+                .fixedSize()
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(isOn ? p.line.opacity(0.7) : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 

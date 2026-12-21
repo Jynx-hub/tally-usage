@@ -22,6 +22,42 @@ final class SnapshotTests: XCTestCase {
         XCTAssertEqual(Fmt.tokens(999_600), "1.0M")
         XCTAssertEqual(Fmt.money(1_234.5), "$1,235")
         XCTAssertEqual(Fmt.modelName("claude-haiku-4-5-20251001"), "Haiku 4.5")
+        XCTAssertEqual(Fmt.modelName("anthropic/claude-sonnet-4.5"), "Sonnet 4.5")
+        XCTAssertEqual(Fmt.modelName("gpt-5.1-codex-max"), "GPT-5.1 Codex Max")
+    }
+
+    func testSnapshotSavedByVersion1StillLoads() throws {
+        let sample = Snapshot.sample([.claude])
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: SnapshotStore.encoder.encode(sample)) as? [String: Any])
+        old["tabs"] = nil
+        old["tools"] = nil
+        old["limits"] = (old["limits"] as? [[String: Any]])?.map { $0.filter { $0.key != "tool" } }
+        let loaded = try SnapshotStore.decoder.decode(Snapshot.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertEqual(loaded.days, sample.days)
+        XCTAssertEqual(loaded.limits.map(\.tool), [.claude, .claude])
+        XCTAssertEqual(loaded.tools, [.claude])
+    }
+
+    func testOneToolHasNoTabs() {
+        let s = Snapshot.sample([.claude])
+        XCTAssertTrue(s.tabs.isEmpty)
+        XCTAssertEqual(s.listedLimits, s.limits)
+        XCTAssertEqual(s.view(.codex), s)
+        XCTAssertEqual(MenuBarBadge(snapshot: s, now: Date()).spoken, "Weekly 62%")
+    }
+
+    func testTabsAddUpAndMenuBarFollows() {
+        let s = Snapshot.sample
+        XCTAssertEqual(s.tabs.reduce(0) { $0 + $1.snapshot.last30 }, s.last30, accuracy: 0.001)
+        XCTAssertEqual(s.listedLimits.map { $0.label(named: true) }, ["Claude · Week", "Codex · Week"])
+        func menuBar(_ tab: Tool?) -> String { MenuBarBadge(snapshot: s, tab: tab, now: Date()).spoken }
+        XCTAssertEqual(menuBar(nil), "Claude 62%", "the limit closest to running out")
+        XCTAssertEqual(menuBar(.codex), "Codex 24%")
+    }
+
+    func testTabsRollOverAtMidnightToo() {
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
+        XCTAssertEqual(Snapshot.sample.rolled(to: tomorrow).view(.codex).today.cost, 0)
     }
 
     func testChartPicksTheDayUnderThePointer() {

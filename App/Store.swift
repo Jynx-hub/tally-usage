@@ -3,7 +3,7 @@ import SQLite3
 
 private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
-/// Where the scanner stopped in one transcript file.
+/// Where the scanner stopped in one file.
 struct FileState {
     var path: String
     var inode: UInt64
@@ -12,8 +12,9 @@ struct FileState {
     var offset: Int64
 }
 
-/// One API response's usage, deduplicated on `message.id:requestId`.
+/// One API response's usage. `key` identifies the response, so a copy of it counts once.
 struct UsageRow {
+    var tool = Tool.claude
     var key: String
     var ts: Int64
     var account: String
@@ -26,26 +27,31 @@ struct UsageRow {
     var cacheRead: Int64
     var session: String
     var project: String
+    /// Dollars the tool itself recorded, used only when Tally has no price for the model.
+    var recordedCost = 0.0
 }
 
-/// Usage summed per local day, model, speed and prompt-size tier.
+/// Usage summed per local day, tool, model, speed and prompt size.
 struct AggRow {
+    var tool = Tool.claude
     var day: String
     var model: String
     var speed: String
-    var long: Bool
+    /// The largest of the asked-for prompt sizes these requests went over, or 0.
+    var promptOver: Int
     var input: Int
     var output: Int
     var cc5m: Int
     var cc1h: Int
     var cacheRead: Int
     var count: Int
+    var recordedCost = 0.0
     var tokens: Int { input + output + cc5m + cc1h + cacheRead }
 }
 
 enum StoreError: Error { case open(String), sql(String) }
 
-/// SQLite history. Rows outlive the transcripts, which Claude Code prunes after 30 days.
+/// SQLite history. Rows outlive the logs they came from, which Claude Code prunes after 30 days.
 final class Store {
     private var db: OpaquePointer?
     private let lock = NSLock()
@@ -67,7 +73,21 @@ final class Store {
                 speed TEXT NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL, cc5m INTEGER NOT NULL,
                 cc1h INTEGER NOT NULL, cache_read INTEGER NOT NULL, session TEXT, project TEXT);
             CREATE INDEX IF NOT EXISTS usage_ts ON usage(ts);
+            CREATE TABLE IF NOT EXISTS limits(
+                tool TEXT NOT NULL, kind TEXT NOT NULL, used REAL NOT NULL, resets_at REAL NOT NULL,
+                seconds REAL NOT NULL, captured_at REAL NOT NULL, PRIMARY KEY(tool, kind));
             """)
+        // Added in 1.1. Everything recorded before then came from Claude Code.
+        try addColumn("tool TEXT NOT NULL DEFAULT 'claude'")
+        try addColumn("recorded_cost REAL NOT NULL DEFAULT 0")
+    }
+
+    private func addColumn(_ definition: String) throws {
+        let name = definition.prefix { $0 != " " }
+        guard let stmt = prepare("SELECT 1 FROM pragma_table_info('usage') WHERE name = '\(name)'") else { return }
+        let exists = sqlite3_step(stmt) == SQLITE_ROW
+        sqlite3_finalize(stmt)
+        if !exists { try exec("ALTER TABLE usage ADD COLUMN \(definition)") }
     }
 
     deinit { sqlite3_close(db) }
@@ -106,22 +126,23 @@ final class Store {
     /// Writes usage rows and the file offsets that produced them in one transaction,
     /// so a crash never skips lines. A repeated key keeps the largest count of each kind.
     @discardableResult
-    func commit(rows: [UsageRow], files: [FileState]) -> Bool {
-        guard !rows.isEmpty || !files.isEmpty else { return true }
+    func commit(rows: [UsageRow], files: [FileState], limits: [LimitWindow] = []) -> Bool {
+        guard !rows.isEmpty || !files.isEmpty || !limits.isEmpty else { return true }
         lock.lock(); defer { lock.unlock() }
         guard sqlite3_exec(db, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { return false }
         var ok = true
 
         if !rows.isEmpty, let stmt = prepare("""
-            INSERT INTO usage(key, ts, account, model, speed, input, output, cc5m, cc1h, cache_read, session, project)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            INSERT INTO usage(key, ts, account, model, speed, input, output, cc5m, cc1h, cache_read, session, project, tool, recorded_cost)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(key) DO UPDATE SET
                 ts = MIN(ts, excluded.ts),
                 input = MAX(input, excluded.input),
                 output = MAX(output, excluded.output),
                 cc5m = MAX(cc5m, excluded.cc5m),
                 cc1h = MAX(cc1h, excluded.cc1h),
-                cache_read = MAX(cache_read, excluded.cache_read)
+                cache_read = MAX(cache_read, excluded.cache_read),
+                recorded_cost = MAX(recorded_cost, excluded.recorded_cost)
             """) {
             for r in rows {
                 sqlite3_bind_text(stmt, 1, r.key, -1, SQLITE_TRANSIENT)
@@ -136,6 +157,8 @@ final class Store {
                 sqlite3_bind_int64(stmt, 10, r.cacheRead)
                 sqlite3_bind_text(stmt, 11, r.session, -1, SQLITE_TRANSIENT)
                 sqlite3_bind_text(stmt, 12, r.project, -1, SQLITE_TRANSIENT)
+                sqlite3_bind_text(stmt, 13, r.tool.rawValue, -1, SQLITE_TRANSIENT)
+                sqlite3_bind_double(stmt, 14, r.recordedCost)
                 if sqlite3_step(stmt) != SQLITE_DONE { ok = false; break }
                 sqlite3_reset(stmt)
             }
@@ -163,35 +186,87 @@ final class Store {
             ok = false
         }
 
+        if ok, !limits.isEmpty {
+            if let stmt = prepare("""
+                INSERT INTO limits(tool, kind, used, resets_at, seconds, captured_at) VALUES (?,?,?,?,?,?)
+                ON CONFLICT(tool, kind) DO UPDATE SET used = excluded.used, resets_at = excluded.resets_at,
+                    seconds = excluded.seconds, captured_at = excluded.captured_at
+                WHERE excluded.captured_at >= captured_at
+                """) {
+                for w in limits {
+                    sqlite3_bind_text(stmt, 1, w.tool.rawValue, -1, SQLITE_TRANSIENT)
+                    sqlite3_bind_text(stmt, 2, w.kind, -1, SQLITE_TRANSIENT)
+                    sqlite3_bind_double(stmt, 3, w.usedPercent)
+                    sqlite3_bind_double(stmt, 4, w.resetsAt.timeIntervalSince1970)
+                    sqlite3_bind_double(stmt, 5, w.windowSeconds)
+                    sqlite3_bind_double(stmt, 6, w.capturedAt.timeIntervalSince1970)
+                    if sqlite3_step(stmt) != SQLITE_DONE { ok = false; break }
+                    sqlite3_reset(stmt)
+                }
+                sqlite3_finalize(stmt)
+            } else {
+                ok = false
+            }
+        }
+
         if ok, sqlite3_exec(db, "COMMIT", nil, nil, nil) == SQLITE_OK { return true }
         sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
         return false
     }
 
-    func aggregate(since: Int64, longThreshold: Int) -> [AggRow] {
+    /// `promptSizes`: the prompt sizes above which some model charges more.
+    func aggregate(since: Int64, promptSizes: [Int]) -> [AggRow] {
         lock.lock(); defer { lock.unlock() }
         var out: [AggRow] = []
+        let tiers = promptSizes.sorted(by: >).map { "WHEN input + cc5m + cc1h + cache_read > \($0) THEN \($0)" }
+        let promptOver = tiers.isEmpty ? "0" : "CASE \(tiers.joined(separator: " ")) ELSE 0 END"
         guard let stmt = prepare("""
-            SELECT date(ts, 'unixepoch', 'localtime') AS d, model, speed,
-                   (input + cc5m + cc1h + cache_read) > ? AS long,
-                   SUM(input), SUM(output), SUM(cc5m), SUM(cc1h), SUM(cache_read), COUNT(*)
+            SELECT date(ts, 'unixepoch', 'localtime') AS d, model, speed, \(promptOver) AS band,
+                   SUM(input), SUM(output), SUM(cc5m), SUM(cc1h), SUM(cache_read), COUNT(*),
+                   tool, SUM(recorded_cost)
             FROM usage WHERE ts >= ?
-            GROUP BY d, model, speed, long
+            GROUP BY d, tool, model, speed, band
             """) else { return out }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_int64(stmt, 1, Int64(longThreshold))
-        sqlite3_bind_int64(stmt, 2, since)
+        sqlite3_bind_int64(stmt, 1, since)
         while sqlite3_step(stmt) == SQLITE_ROW {
-            out.append(AggRow(day: String(cString: sqlite3_column_text(stmt, 0)),
+            // A tool this version doesn't know was written by a newer one.
+            guard let tool = Tool(rawValue: String(cString: sqlite3_column_text(stmt, 10))) else { continue }
+            out.append(AggRow(tool: tool,
+                              day: String(cString: sqlite3_column_text(stmt, 0)),
                               model: String(cString: sqlite3_column_text(stmt, 1)),
                               speed: String(cString: sqlite3_column_text(stmt, 2)),
-                              long: sqlite3_column_int(stmt, 3) != 0,
+                              promptOver: Int(sqlite3_column_int64(stmt, 3)),
                               input: Int(sqlite3_column_int64(stmt, 4)),
                               output: Int(sqlite3_column_int64(stmt, 5)),
                               cc5m: Int(sqlite3_column_int64(stmt, 6)),
                               cc1h: Int(sqlite3_column_int64(stmt, 7)),
                               cacheRead: Int(sqlite3_column_int64(stmt, 8)),
-                              count: Int(sqlite3_column_int64(stmt, 9))))
+                              count: Int(sqlite3_column_int64(stmt, 9)),
+                              recordedCost: sqlite3_column_double(stmt, 11)))
+        }
+        return out
+    }
+
+    /// The limits in each tool's latest report. One left out of it, or that reset over a week ago,
+    /// no longer applies: plans change.
+    func limits(now: Date = Date()) -> [LimitWindow] {
+        lock.lock(); defer { lock.unlock() }
+        var out: [LimitWindow] = []
+        guard let stmt = prepare("""
+            SELECT tool, kind, used, resets_at, seconds, captured_at FROM limits
+            WHERE captured_at >= (SELECT MAX(captured_at) FROM limits newest WHERE newest.tool = limits.tool) - 1
+              AND resets_at > ?
+            """) else { return out }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_double(stmt, 1, now.timeIntervalSince1970 - 604_800)
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let tool = Tool(rawValue: String(cString: sqlite3_column_text(stmt, 0))) else { continue }
+            out.append(LimitWindow(tool: tool, kind: String(cString: sqlite3_column_text(stmt, 1)),
+                                   usedPercent: sqlite3_column_double(stmt, 2),
+                                   resetsAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 3)),
+                                   windowSeconds: sqlite3_column_double(stmt, 4),
+                                   capturedAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 5))))
         }
         return out
     }

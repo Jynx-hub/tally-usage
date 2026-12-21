@@ -1,25 +1,36 @@
 import Foundation
 
-/// Streams newline-delimited files from a byte offset, handing over only lines that contain
-/// every needle, so huge lines (pasted images, tool output) are never JSON-parsed.
+/// Streams newline-delimited files from a byte offset, handing over only lines that contain the
+/// needles, so huge lines (pasted images, tool output) are never JSON-parsed.
 enum LineReader {
-    /// Returns the offset just past the last complete line and the number of bytes read.
-    /// A trailing line without a newline counts once it is a complete JSON object.
-    static func read(path: String, from start: Int64, needles: [[UInt8]],
-                     body: (UnsafePointer<UInt8>, Int, Int64) -> Void) -> (offset: Int64, bytes: Int64) {
-        guard let fh = FileHandle(forReadingAtPath: path) else { return (start, 0) }
+    enum Match { case all, any }
+
+    /// Returns the offset just past the last complete line and the number of bytes read, or nil when
+    /// the file can't be read. A trailing line without a newline counts once it is a complete JSON object.
+    static func read(path: String, from start: Int64, needles: [[UInt8]], match: Match = .all,
+                     body: (UnsafePointer<UInt8>, Int, Int64) -> Void) -> (offset: Int64, bytes: Int64)? {
+        guard let fh = FileHandle(forReadingAtPath: path), (try? fh.seek(toOffset: UInt64(start))) != nil else { return nil }
         defer { try? fh.close() }
-        do { try fh.seek(toOffset: UInt64(start)) } catch { return (start, 0) }
+        var failed = false
+        let result = read(from: start, needles: needles, match: match, next: {
+            do { return try fh.read(upToCount: 8 << 20) } catch { failed = true; return nil }
+        }, body: body)
+        return failed ? nil : result
+    }
+
+    /// The same over any stream of chunks; `next` returns nil or nothing at the end.
+    static func read(from start: Int64 = 0, needles: [[UInt8]], match: Match = .all, next: () -> Data?,
+                     body: (UnsafePointer<UInt8>, Int, Int64) -> Void) -> (offset: Int64, bytes: Int64) {
 
         var carry = Data()
         var consumed = start
         var bytesRead: Int64 = 0
 
         func visit(_ p: UnsafePointer<UInt8>, _ len: Int, _ offset: Int64) {
-            for needle in needles {
-                let found = needle.withUnsafeBufferPointer { memmem(p, len, $0.baseAddress, $0.count) != nil }
-                if !found { return }
+            func found(_ needle: [UInt8]) -> Bool {
+                needle.withUnsafeBufferPointer { memmem(p, len, $0.baseAddress, $0.count) != nil }
             }
+            guard match == .all ? needles.allSatisfy(found) : needles.contains(where: found) else { return }
             body(p, len, offset)
         }
 
@@ -28,7 +39,7 @@ enum LineReader {
         var more = true
         while more {
             autoreleasepool {
-                guard let chunk = try? fh.read(upToCount: 8 << 20), !chunk.isEmpty else { more = false; return }
+                guard let chunk = next(), !chunk.isEmpty else { more = false; return }
                 bytesRead += Int64(chunk.count)
                 // One buffer, kept: a fresh copy per chunk leaves freed memory behind faster than macOS takes it back.
                 carry.append(chunk)

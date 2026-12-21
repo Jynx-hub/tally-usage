@@ -4,6 +4,11 @@ options:
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true
+packages:
+  # Codex compresses its older session logs with zstd, which macOS can't read by itself.
+  zstd:
+    url: https://github.com/facebook/zstd
+    exactVersion: 1.6.0
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -33,6 +38,8 @@ targets:
       - path: Resources/Assets.xcassets
       - path: Resources/Fonts
         buildPhase: resources
+      - path: Resources/Licenses
+        buildPhase: resources
     info:
       path: App/Info.plist
       properties:
@@ -50,6 +57,8 @@ targets:
     dependencies:
       - target: TallyWidget
         embed: true
+      - package: zstd
+        product: libzstd
   TallyWidget:
     type: app-extension
     platform: macOS
@@ -83,6 +92,9 @@ targets:
           - main.swift
           - Info.plist
           - Tally.entitlements
+    dependencies:
+      - package: zstd
+        product: libzstd
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.jynx-hub.tally.tests

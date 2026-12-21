@@ -104,6 +104,8 @@ struct LimitRow: View {
     let window: LimitWindow
     let now: Date
     var compact = false
+    /// Says which tool the limit belongs to.
+    var named = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -111,7 +113,7 @@ struct LimitRow: View {
         let used = window.used(at: now)
         VStack(alignment: .leading, spacing: compact ? 4 : 5) {
             HStack(alignment: .firstTextBaseline) {
-                Text(window.label).font(TallyFont.ui(12, .medium)).foregroundStyle(p.ink)
+                Text(window.label(named: named)).font(TallyFont.ui(12, .medium)).foregroundStyle(p.ink)
                 Spacer(minLength: 8)
                 Text(Fmt.percent(used)).font(TallyFont.ui(12, .medium)).foregroundStyle(p.ink)
             }
@@ -140,7 +142,7 @@ struct LimitRow: View {
         case .limitReached: pace = "Limit reached"
         case .runsOut(let d): pace = "Runs out " + (compact ? Fmt.weekdayHour(d, now: now) : Fmt.weekdayTime(d, now: now))
         }
-        return window.isStale(at: now) ? "As of \(Fmt.time(window.capturedAt)) · \(pace)" : pace
+        return window.isStale(at: now) ? "As of \(Fmt.weekdayTime(window.capturedAt, now: now)) · \(pace)" : pace
     }
 
     private var resetText: String {

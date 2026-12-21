@@ -11,11 +11,11 @@ struct SmallWidgetView: View {
 
     var body: some View {
         let p = Palette.of(scheme)
-        if let week = snapshot.weekLimit {
+        if let week = snapshot.weekLimit(at: now) {
             let used = week.used(at: now)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Week").font(TallyFont.ui(12, .medium)).foregroundStyle(p.ink)
+                    Text(snapshot.tabs.isEmpty ? "Week" : week.tool.name).font(TallyFont.ui(12, .medium)).foregroundStyle(p.ink)
                     Spacer(minLength: 4)
                     Text(shortPace(week)).font(TallyFont.ui(11))
                         .foregroundStyle(isBehind(week) ? p.accent : p.muted)
@@ -96,14 +96,20 @@ struct MediumWidgetView: View {
             VStack(alignment: .leading, spacing: 10) {
                 DayBars(days: Array(snapshot.days.suffix(14)), highlight: snapshot.today.day, palette: p)
                     .frame(maxHeight: .infinity)
-                if let week = snapshot.weekLimit {
-                    let used = week.used(at: now)
-                    HStack(spacing: 8) {
-                        Text("Week").font(TallyFont.ui(11, .medium)).foregroundStyle(p.ink)
-                        LimitBar(used: used / 100, elapsed: week.elapsed(at: now), palette: p, height: 5)
-                        Text(Fmt.percent(used)).font(TallyFont.ui(11, .medium))
-                            .foregroundStyle(p.ink)
+                let weeks = snapshot.listedLimits.filter { $0.kind == "seven_day" }
+                if !weeks.isEmpty {
+                    // A grid, so the bars of several tools start and end together.
+                    Grid(horizontalSpacing: 8, verticalSpacing: 6) {
+                        ForEach(weeks) { week in
+                            let used = week.used(at: now)
+                            GridRow {
+                                Text(snapshot.tabs.isEmpty ? "Week" : week.tool.name).gridColumnAlignment(.leading)
+                                LimitBar(used: used / 100, elapsed: week.elapsed(at: now), palette: p, height: 5)
+                                Text(Fmt.percent(used)).gridColumnAlignment(.trailing)
+                            }
+                        }
                     }
+                    .font(TallyFont.ui(11, .medium)).foregroundStyle(p.ink)
                 }
             }
         }
@@ -144,7 +150,7 @@ struct LargeWidgetView: View {
 
             if !snapshot.limits.isEmpty {
                 VStack(spacing: 10) {
-                    ForEach(snapshot.limits) { LimitRow(window: $0, now: now, compact: true) }
+                    ForEach(snapshot.listedLimits) { LimitRow(window: $0, now: now, compact: true, named: !snapshot.tabs.isEmpty) }
                 }
                 .padding(.top, 16)
             }

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Independent check of Tally's per-day numbers.
+"""Independent check of Tally's per-day numbers for Claude Code and Codex.
 
-Reads the same transcripts with ripgrep + Python (no shared code with the app), applies the same
-dedupe and pricing rules, and compares every day against `Tally --scan-once --dump-days N`.
-Needs ripgrep (`brew install ripgrep`).
+Reads the same logs with Python (no shared code with the app), applies the same dedupe and pricing
+rules, and compares every day against `Tally --scan-once --dump-days N`.
+Needs ripgrep, and zstd for Codex (`brew install ripgrep zstd`).
 
     python3 -I scripts/verify.py [days] [path/to/Tally.app]    # default: 30 /Applications/Tally.app
+
+Set TALLY_DATA_DIR to an empty folder to leave your real history alone.
 """
 import datetime
 import json
@@ -19,7 +21,8 @@ DAYS = int(sys.argv[1]) if len(sys.argv) > 1 else 30
 APP = sys.argv[2] if len(sys.argv) > 2 else "/Applications/Tally.app"
 APP_BIN = os.path.join(APP, "Contents/MacOS/Tally")
 PRICING = os.path.join(APP, "Contents/Resources/pricing.json")
-OVERRIDES = os.path.join(HOME, "Library/Application Support/Tally/price-overrides.json")
+DATA = os.environ.get("TALLY_DATA_DIR") or os.path.join(HOME, "Library/Application Support/Tally")
+OVERRIDES = os.path.join(DATA, "price-overrides.json")
 
 
 def roots():
@@ -53,7 +56,7 @@ def parse_ts(s):
         return None
 
 
-def collect():
+def collect_claude():
     """key -> row, merged the way the app's upsert does (max per count, earliest ts)."""
     best = {}
     cmd = ["rg", "--no-config", "--no-ignore", "--null", "--byte-offset", "--no-line-number", "--with-filename", "--glob", "*.jsonl",
@@ -102,6 +105,69 @@ def collect():
     return best
 
 
+def codex_files():
+    for home in [".codex"] + sorted(n for n in os.listdir(HOME) if n.startswith(".codex-")):
+        for name in ("sessions", "archived_sessions"):
+            for folder, _, names in os.walk(os.path.join(HOME, home, name)):
+                yield from (os.path.join(folder, n) for n in names if n.endswith((".jsonl", ".jsonl.zst")))
+
+
+def codex_session(path):
+    """(id, parent id, rows). A row is one request: totals so far (or response ID) and its own counts."""
+    if path.endswith(".zst"):
+        data = subprocess.run(["zstd", "-dcq", path], capture_output=True, check=True).stdout
+    else:
+        with open(path, "rb") as f:
+            data = f.read()
+    sid = parent = model = None
+    speed, rows, records = "standard", {}, False
+    for raw in data.split(b"\n"):
+        if not re.search(rb'"(session_meta|turn_context|token_count|token_usage_record|thread_settings_applied)"', raw):
+            continue
+        try:
+            o = json.loads(raw)
+        except ValueError:
+            continue
+        p, kind = o.get("payload"), o.get("type")
+        if not isinstance(p, dict):
+            continue
+        if kind == "session_meta":
+            sid, parent = p.get("id"), p.get("forked_from_id")
+        elif kind == "turn_context":
+            model = p.get("model") or model
+        elif kind == "event_msg" and p.get("type") == "thread_settings_applied":
+            tier = (p.get("thread_settings") or {}).get("service_tier")
+            if tier:
+                speed = "fast" if tier in ("priority", "fast", "ultrafast") else "standard"
+        elif kind == "token_usage_record":
+            records = True
+            use, key = p["usage"], p["response_id"]
+        if kind == "event_msg" and p.get("type") == "token_count" and p.get("info") and not records:
+            total = p["info"]["total_token_usage"]
+            use, key = p["info"]["last_token_usage"], tuple(total[k] for k in ("input_tokens", "cached_input_tokens", "output_tokens"))
+        elif kind != "token_usage_record":
+            continue
+        read, write = num(use, "cached_input_tokens"), num(use, "cache_write_input_tokens")
+        c = [num(use, "input_tokens") - read - write, num(use, "output_tokens"), read, write, 0]
+        rows.setdefault(key, {"ts": parse_ts(o["timestamp"]), "model": model, "speed": speed, "c": c})
+    return sid, parent, rows
+
+
+def collect_codex():
+    """Every request once. A forked session repeats its parent's first requests, so those are dropped."""
+    sessions = {}
+    for path in codex_files():
+        sid, parent, rows = codex_session(path)
+        sessions[sid] = (parent, rows)
+    best = {}
+    for sid, (parent, rows) in sessions.items():
+        copied = sessions[parent][1] if parent in sessions else {}
+        for key, row in rows.items():
+            if key not in copied and sum(row["c"]) > 0:
+                best[key if isinstance(key, str) else (sid, key)] = row
+    return best
+
+
 def prices():
     with open(PRICING) as f:
         table = json.load(f)
@@ -116,17 +182,23 @@ def prices():
 def price_for(table, model):
     if model in table["models"]:
         return table["models"][model]
-    return table["models"].get(re.sub(r"-\d{8}$", "", model))
+    name = model.split("/")[-1]
+    if name.startswith("claude-"):
+        name = name.replace(".", "-")
+    return table["models"].get(re.sub(r"-(\d{8}|\d{4}-\d{2}-\d{2})$", "", name))
 
 
-def cost(table, row):
+def cost(table, row, day):
     p = price_for(table, row["model"])
     if p is None:
         return 0.0
     inp, out, cr, cc5, cc1 = row["c"]
-    rate_in, rate_out, rate_cr = p["input"], p["output"], p["cacheRead"]
-    if inp + cr + cc5 + cc1 > table["longPromptThreshold"] and p.get("long"):
-        rate_in, rate_out, rate_cr = p["long"]["input"], p["long"]["output"], p["long"]["cacheRead"]
+    rates = p
+    if p.get("next") and day.isoformat() >= p["next"]["from"]:
+        rates = p["next"]
+    if p.get("long") and inp + cr + cc5 + cc1 > p["long"].get("above", table["longPromptThreshold"]):
+        rates = p["long"]
+    rate_in, rate_out, rate_cr = rates["input"], rates["output"], rates["cacheRead"]
     dollars = (inp * rate_in + cc5 * rate_in * table["cacheWrite5mMultiplier"]
                + cc1 * rate_in * table["cacheWrite1hMultiplier"] + cr * rate_cr + out * rate_out)
     if row["speed"] == "fast" and p.get("fastMultiplier"):
@@ -136,18 +208,20 @@ def cost(table, row):
 
 def main():
     app = subprocess.run([APP_BIN, "--scan-once", "--dump-days", str(DAYS)], capture_output=True, text=True, check=True)
-    tally = {d["day"]: d for d in (json.loads(l) for l in app.stdout.splitlines() if l.strip())}
+    lines = [json.loads(l) for l in app.stdout.splitlines() if l.strip()]
+    readers = {"claude": collect_claude, "codex": collect_codex}
+    tally = {(d["tool"], d["day"]): d for d in lines if d["tool"] in readers}
     table = prices()
     start = datetime.date.today() - datetime.timedelta(days=DAYS - 1)
 
     ref = {}
-    for row in collect().values():
+    for tool, row in ((tool, row) for tool, reader in readers.items() for row in reader().values()):
         day = datetime.datetime.fromtimestamp(row["ts"]).date()
         if day < start:
             continue
-        d = ref.setdefault(day.isoformat(), {"cost": 0.0, "input": 0, "output": 0, "cacheWrite": 0, "cacheRead": 0, "requests": 0})
+        d = ref.setdefault((tool, day.isoformat()), {"cost": 0.0, "input": 0, "output": 0, "cacheWrite": 0, "cacheRead": 0, "requests": 0})
         inp, out, cr, cc5, cc1 = row["c"]
-        d["cost"] += cost(table, row)
+        d["cost"] += cost(table, row, day)
         d["input"] += inp
         d["output"] += out
         d["cacheRead"] += cr
@@ -157,20 +231,20 @@ def main():
     today = datetime.date.today().isoformat()
     worst = 0.0
     mismatched = []
-    print(f"{'day':<12}{'tally $':>12}{'reference $':>14}{'diff':>10}  requests  tokens")
-    for day in sorted(set(tally) | set(ref)):
-        t, r = tally.get(day, {}), ref.get(day, {})
+    print(f"{'tool':<8}{'day':<12}{'tally $':>12}{'reference $':>14}{'diff':>10}  requests  tokens")
+    for tool, day in sorted(set(tally) | set(ref)):
+        t, r = tally.get((tool, day), {}), ref.get((tool, day), {})
         diff = t.get("cost", 0) - r.get("cost", 0)
         same_counts = all(t.get(k, 0) == r.get(k, 0) for k in ("input", "output", "cacheWrite", "cacheRead", "requests"))
         flag = "ok" if abs(diff) < 0.01 and same_counts else ("live" if day == today else "MISMATCH")
         if day != today:
             worst = max(worst, abs(diff))
             if flag == "MISMATCH":
-                mismatched.append(day)
-        print(f"{day:<12}{t.get('cost', 0):>12.2f}{r.get('cost', 0):>14.2f}{diff:>10.4f}  "
+                mismatched.append(f"{tool} {day}")
+        print(f"{tool:<8}{day:<12}{t.get('cost', 0):>12.2f}{r.get('cost', 0):>14.2f}{diff:>10.4f}  "
               f"{t.get('requests', 0):>4}/{r.get('requests', 0):<4} {flag}")
     print(f"\nlargest difference on a closed day: ${worst:.4f}; mismatched days: {mismatched or 'none'}")
-    print("('live' = today; the session writing transcripts right now can add requests between the two reads)")
+    print("('live' = today; a session writing its log right now can add requests between the two reads)")
     sys.exit(1 if mismatched else 0)
 
 

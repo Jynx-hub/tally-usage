@@ -36,10 +36,10 @@ final class ScannerTests: XCTestCase {
 
     @discardableResult
     private func scan() -> ScanStats {
-        Scanner(store: store).scan(roots: [ScanRoot(account: "main", dir: projects)])
+        Scanner(store: store).scan(sources: [ClaudeSource(roots: [("main", projects)])])
     }
 
-    private func total() -> AggRow? { store.aggregate(since: 0, longThreshold: 100_000).first }
+    private func total() -> AggRow? { store.aggregate(since: 0, promptSizes: []).first }
 
     func testReadsTokensAndSplitsCacheWrites() throws {
         try write("{\"type\":\"user\"}\n" + reply() + "\n")
@@ -84,6 +84,17 @@ final class ScannerTests: XCTestCase {
         XCTAssertEqual(store.rowCount(), 1)
     }
 
+    func testUnreadableTranscriptIsTriedAgain() throws {
+        let path = projects.appendingPathComponent("a.jsonl").path
+        try write(reply() + "\n")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
+        scan()
+        XCTAssertEqual(store.rowCount(), 0)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
+        scan()
+        XCTAssertEqual(store.rowCount(), 1)
+    }
+
     func testHistorySurvivesDeletedTranscripts() throws {
         try write(reply() + "\n")
         scan()
@@ -100,9 +111,9 @@ final class ScannerTests: XCTestCase {
     }
 
     func testTimestamps() {
-        XCTAssertEqual(Scanner.parseTimestamp("1970-01-02T00:00:00.000Z"), 86_400)
-        XCTAssertEqual(Scanner.parseTimestamp("1970-01-02T00:00:00+02:00"), 86_400 - 7_200)
-        XCTAssertNil(Scanner.parseTimestamp("yesterday"))
-        XCTAssertNil(Scanner.parseTimestamp(nil))
+        XCTAssertEqual(Timestamp.seconds("1970-01-02T00:00:00.000Z"), 86_400)
+        XCTAssertEqual(Timestamp.seconds("1970-01-02T00:00:00+02:00"), 86_400 - 7_200)
+        XCTAssertNil(Timestamp.seconds("yesterday"))
+        XCTAssertNil(Timestamp.seconds(nil))
     }
 }
