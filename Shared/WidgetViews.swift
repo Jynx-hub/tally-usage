@@ -1,0 +1,196 @@
+import SwiftUI
+import WidgetKit
+
+// Widget layouts live in Shared so the app can render them for previews.
+// The widget extension wraps them in `containerBackground`.
+
+struct SmallWidgetView: View {
+    let snapshot: Snapshot
+    let now: Date
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let p = Palette.of(scheme)
+        if let week = snapshot.weekLimit {
+            let used = week.used(at: now)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Week").font(TallyFont.ui(12, .medium)).foregroundStyle(p.ink)
+                    Spacer(minLength: 4)
+                    Text(shortPace(week)).font(TallyFont.ui(11))
+                        .foregroundStyle(isBehind(week) ? p.accent : p.muted)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                ZStack {
+                    Ring(progress: used / 100, lineWidth: 8, color: p.accent, track: p.track)
+                    VStack(spacing: 1) {
+                        Text(Fmt.percent(used)).font(TallyFont.ui(22, .medium))
+                            .foregroundStyle(p.ink)
+                        if now < week.resetsAt {
+                            Text(Fmt.weekdayHour(week.resetsAt, now: now)).font(TallyFont.ui(10))
+                                .foregroundStyle(p.muted)
+                        }
+                    }
+                }
+                .frame(width: 86, height: 86)
+                .frame(maxWidth: .infinity)
+                Spacer(minLength: 6)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(Fmt.money(snapshot.today.cost)).font(TallyFont.ui(15, .medium))
+                        .foregroundStyle(p.ink)
+                    Text("today").font(TallyFont.ui(11)).foregroundStyle(p.muted)
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(todayLabel(snapshot, now)).font(TallyFont.ui(11)).foregroundStyle(p.muted)
+                Text(Fmt.money(snapshot.today.cost)).font(TallyFont.ui(26, .medium))
+                    .foregroundStyle(p.ink).minimumScaleFactor(0.7).lineLimit(1)
+                Text("\(Fmt.tokens(snapshot.today.tokens)) tokens").font(TallyFont.ui(11)).foregroundStyle(p.muted)
+                Spacer(minLength: 8)
+                DayBars(days: Array(snapshot.days.suffix(7)), highlight: snapshot.today.day, palette: p, spacing: 4)
+                    .frame(height: 40)
+            }
+        }
+    }
+
+    private func isBehind(_ w: LimitWindow) -> Bool {
+        switch w.pace(at: now) {
+        case .runsOut, .limitReached: return true
+        default: return false
+        }
+    }
+
+    private func shortPace(_ w: LimitWindow) -> String {
+        switch w.pace(at: now) {
+        case .reset: return "Reset"
+        case .onPace: return "On pace"
+        case .limitReached: return "Maxed"
+        case .runsOut(let d): return "Out " + Fmt.weekdayHour(d, now: now)
+        }
+    }
+}
+
+struct MediumWidgetView: View {
+    let snapshot: Snapshot
+    let now: Date
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let p = Palette.of(scheme)
+        HStack(alignment: .top, spacing: 18) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(todayLabel(snapshot, now)).font(TallyFont.ui(11)).foregroundStyle(p.muted)
+                Text(Fmt.money(snapshot.today.cost)).font(TallyFont.ui(28, .medium))
+                    .foregroundStyle(p.ink).minimumScaleFactor(0.7).lineLimit(1)
+                Text("\(Fmt.tokens(snapshot.today.tokens)) tokens").font(TallyFont.ui(11)).foregroundStyle(p.muted)
+                Spacer(minLength: 8)
+                HStack(spacing: 16) {
+                    stat("Month", snapshot.monthToDate, p)
+                    stat("30 days", snapshot.last30, p)
+                }
+            }
+            .frame(width: 132, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 10) {
+                DayBars(days: Array(snapshot.days.suffix(14)), highlight: snapshot.today.day, palette: p)
+                    .frame(maxHeight: .infinity)
+                if let week = snapshot.weekLimit {
+                    let used = week.used(at: now)
+                    HStack(spacing: 8) {
+                        Text("Week").font(TallyFont.ui(11, .medium)).foregroundStyle(p.ink)
+                        LimitBar(used: used / 100, elapsed: week.elapsed(at: now), palette: p, height: 5)
+                        Text(Fmt.percent(used)).font(TallyFont.ui(11, .medium))
+                            .foregroundStyle(p.ink)
+                    }
+                }
+            }
+        }
+    }
+
+    private func stat(_ label: String, _ value: Double, _ p: Palette) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label).font(TallyFont.ui(10)).foregroundStyle(p.muted)
+            Text(Fmt.money(value)).font(TallyFont.ui(13, .medium)).foregroundStyle(p.ink)
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }
+    }
+}
+
+struct LargeWidgetView: View {
+    let snapshot: Snapshot
+    let now: Date
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let p = Palette.of(scheme)
+        let recent = snapshot.days.reversed().filter { $0.requests > 0 && $0.day != snapshot.today.day }.prefix(4)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(todayLabel(snapshot, now)).font(TallyFont.ui(11)).foregroundStyle(p.muted)
+                    Text(Fmt.money(snapshot.today.cost)).font(TallyFont.ui(30, .medium))
+                        .foregroundStyle(p.ink)
+                    Text("\(Fmt.tokens(snapshot.today.tokens)) tokens · \(snapshot.today.requests) requests")
+                        .font(TallyFont.ui(11)).foregroundStyle(p.muted)
+                }
+                Spacer(minLength: 12)
+                VStack(alignment: .trailing, spacing: 6) {
+                    trailingStat("Month", snapshot.monthToDate, p)
+                    trailingStat("30 days", snapshot.last30, p)
+                }
+            }
+
+            if !snapshot.limits.isEmpty {
+                VStack(spacing: 10) {
+                    ForEach(snapshot.limits) { LimitRow(window: $0, now: now, compact: true) }
+                }
+                .padding(.top, 16)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Last 30 days").font(TallyFont.ui(11, .medium)).foregroundStyle(p.ink)
+                    Spacer()
+                    Text("avg \(Fmt.money(snapshot.avgPerActiveDay))/day").font(TallyFont.ui(11))
+                        .foregroundStyle(p.muted)
+                }
+                DayBars(days: snapshot.days, highlight: snapshot.today.day, palette: p, spacing: 2)
+                    .frame(maxHeight: .infinity)
+            }
+            .padding(.top, 16)
+
+            if !recent.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(Array(recent)) { DayRow(day: $0, now: now) }
+                }
+                .padding(.top, 12)
+            }
+        }
+    }
+
+    private func trailingStat(_ label: String, _ value: Double, _ p: Palette) -> some View {
+        VStack(alignment: .trailing, spacing: 1) {
+            Text(label).font(TallyFont.ui(10)).foregroundStyle(p.muted)
+            Text(Fmt.money(value)).font(TallyFont.ui(14, .medium)).foregroundStyle(p.ink)
+        }
+    }
+}
+
+struct EmptyWidgetView: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let p = Palette.of(scheme)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Tally").font(TallyFont.ui(13, .medium)).foregroundStyle(p.ink)
+            Text("Open Tally to start counting.").font(TallyFont.ui(11)).foregroundStyle(p.muted)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// "Today · API est.", or "Today · as of 9:12 PM" when the app hasn't refreshed in a while.
+func todayLabel(_ s: Snapshot, _ now: Date) -> String {
+    s.isStale(at: now) ? "Today · as of \(Fmt.time(s.generatedAt))" : "Today · API est."
+}

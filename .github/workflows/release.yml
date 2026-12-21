@@ -1,0 +1,19 @@
+# Push a tag such as v1.2.0 to build Tally.zip and publish it as a release.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - run: xcodebuild test -project Tally.xcodeproj -scheme Tally -destination "platform=macOS" -derivedDataPath build/dd-test -quiet
+      - run: TALLY_VERSION="${GITHUB_REF_NAME#v}" scripts/build.sh --zip
+      - run: gh release create "$GITHUB_REF_NAME" build/Tally.zip build/Tally.zip.sha256 --title "Tally ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

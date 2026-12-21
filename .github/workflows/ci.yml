@@ -1,0 +1,16 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - run: xcodebuild test -project Tally.xcodeproj -scheme Tally -destination "platform=macOS" -derivedDataPath build/dd-test -quiet
+      - run: scripts/build.sh

@@ -1,0 +1,5 @@
+.DS_Store
+build/
+Tally.xcodeproj/
+xcuserdata/
+.claude/

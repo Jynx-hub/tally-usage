@@ -1,0 +1,98 @@
+name: Tally
+options:
+  bundleIdPrefix: io.github.jynx-hub
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Ad hoc signing: builds on any Mac with no Apple developer account.
+    # scripts/build.sh swaps in a real identity when TALLY_SIGN_IDENTITY is set.
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+    ENABLE_HARDENED_RUNTIME: NO
+  configs:
+    release:
+      # Strip debug symbols, which carry the builder's folder paths.
+      DEPLOYMENT_POSTPROCESSING: YES
+      STRIP_INSTALLED_PRODUCT: YES
+      STRIP_STYLE: all
+targets:
+  Tally:
+    type: application
+    platform: macOS
+    sources:
+      - App
+      - Shared
+      - path: Resources/Assets.xcassets
+      - path: Resources/Fonts
+        buildPhase: resources
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Tally
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.developer-tools
+        NSHumanReadableCopyright: Copyright © 2026 Steven Ortega. MIT License.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.jynx-hub.tally
+        CODE_SIGN_ENTITLEMENTS: App/Tally.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: TallyWidget
+        embed: true
+  TallyWidget:
+    type: app-extension
+    platform: macOS
+    sources:
+      - Widget
+      - Shared
+      - path: Resources/Fonts
+        buildPhase: resources
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Tally
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.jynx-hub.tally.widget
+        CODE_SIGN_ENTITLEMENTS: Widget/TallyWidget.entitlements
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks"
+  TallyTests:
+    type: bundle.unit-test
+    platform: macOS
+    # Compiles the app's sources directly, so tests run without launching the menu bar app.
+    sources:
+      - Tests
+      - Shared
+      - path: App
+        excludes:
+          - main.swift
+          - Info.plist
+          - Tally.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.jynx-hub.tally.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Tally:
+    build:
+      targets:
+        Tally: all
+        TallyTests: [test]
+    test:
+      targets:
+        - TallyTests
