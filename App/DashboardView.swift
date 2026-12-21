@@ -189,31 +189,48 @@ struct DashboardView: View {
 }
 
 /// All, then one tab per tool in use. Shown only when there's more than one.
+/// When the names don't all fit, only the open tab keeps its name beside the logo.
 private struct ToolSwitcher: View {
     let tools: [Tool]
     @Binding var selection: Tool?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 2) {
-            tab("All", nil)
-            ForEach(tools) { tab($0.name, $0) }
+        ViewThatFits(in: .horizontal) {
+            row(allNamed: true)
+            row(allNamed: false)
         }
     }
 
-    private func tab(_ label: String, _ tool: Tool?) -> some View {
+    private func row(allNamed: Bool) -> some View {
+        HStack(spacing: 2) {
+            tab(nil, named: true)
+            ForEach(tools) { tab($0, named: allNamed || $0 == selection) }
+        }
+    }
+
+    private func tab(_ tool: Tool?, named: Bool) -> some View {
         let p = Palette.of(scheme)
         // A remembered tool that's no longer in use falls back to All.
         let isOn = tool == selection || tool == nil && !tools.contains { $0 == selection }
+        let name = tool?.name ?? "All"
         return Button { selection = tool } label: {
-            Text(label).font(TallyFont.ui(12, .medium)).foregroundStyle(isOn ? p.ink : p.muted)
-                .fixedSize()
+            HStack(spacing: 5) {
+                if let tool { ToolLogo(tool: tool) }
+                if named {
+                    Text(name).font(TallyFont.ui(12, .medium)).foregroundStyle(isOn ? p.ink : p.muted)
+                        .fixedSize()
+                }
+            }
+                .frame(height: 15)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(isOn ? p.line.opacity(0.7) : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(named ? "" : name)
+        .accessibilityLabel(name)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

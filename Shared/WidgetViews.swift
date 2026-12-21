@@ -14,12 +14,19 @@ struct SmallWidgetView: View {
         if let week = snapshot.weekLimit(at: now) {
             let used = week.used(at: now)
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(snapshot.tabs.isEmpty ? "Week" : week.tool.name).font(TallyFont.ui(12, .medium)).foregroundStyle(p.ink)
-                    Spacer(minLength: 4)
-                    Text(shortPace(week)).font(TallyFont.ui(11))
-                        .foregroundStyle(isBehind(week) ? p.accent : p.muted)
-                        .lineLimit(1)
+                if snapshot.tabs.isEmpty {
+                    heading(week, p) { Text("Week") }
+                } else {
+                    // A long pace needs the name's room, and the logo still says which tool it is.
+                    ViewThatFits(in: .horizontal) {
+                        heading(week, p) { ToolLabel(tool: week.tool, text: week.tool.name, logoSize: 12) }
+                        heading(week, p) {
+                            // Centers the logo on the capitals beside it; on its own it would stand on the baseline.
+                            ToolLogo(tool: week.tool).alignmentGuide(.firstTextBaseline) { $0.height * 0.78 }
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(week.tool.name), \(shortPace(week))")
                 }
                 Spacer(minLength: 6)
                 ZStack {
@@ -52,6 +59,16 @@ struct SmallWidgetView: View {
                 DayBars(days: Array(snapshot.days.suffix(7)), highlight: snapshot.today.day, palette: p, spacing: 4)
                     .frame(height: 40)
             }
+        }
+    }
+
+    private func heading(_ week: LimitWindow, _ p: Palette, @ViewBuilder _ label: () -> some View) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            label().font(TallyFont.ui(12, .medium)).foregroundStyle(p.ink)
+            Spacer(minLength: 4)
+            Text(shortPace(week)).font(TallyFont.ui(11))
+                .foregroundStyle(isBehind(week) ? p.accent : p.muted)
+                .lineLimit(1)
         }
     }
 
@@ -103,7 +120,14 @@ struct MediumWidgetView: View {
                         ForEach(weeks) { week in
                             let used = week.used(at: now)
                             GridRow {
-                                Text(snapshot.tabs.isEmpty ? "Week" : week.tool.name).gridColumnAlignment(.leading)
+                                Group {
+                                    if snapshot.tabs.isEmpty {
+                                        Text("Week")
+                                    } else {
+                                        ToolLabel(tool: week.tool, text: week.tool.name, logoSize: 12)
+                                    }
+                                }
+                                .gridColumnAlignment(.leading)
                                 LimitBar(used: used / 100, elapsed: week.elapsed(at: now), palette: p, height: 5)
                                 Text(Fmt.percent(used)).gridColumnAlignment(.trailing)
                             }

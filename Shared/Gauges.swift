@@ -113,7 +113,14 @@ struct LimitRow: View {
         let used = window.used(at: now)
         VStack(alignment: .leading, spacing: compact ? 4 : 5) {
             HStack(alignment: .firstTextBaseline) {
-                Text(window.label(named: named)).font(TallyFont.ui(12, .medium)).foregroundStyle(p.ink)
+                Group {
+                    if named {
+                        ToolLabel(tool: window.tool, text: window.label(named: true))
+                    } else {
+                        Text(window.label)
+                    }
+                }
+                .font(TallyFont.ui(12, .medium)).foregroundStyle(p.ink)
                 Spacer(minLength: 8)
                 Text(Fmt.percent(used)).font(TallyFont.ui(12, .medium)).foregroundStyle(p.ink)
             }

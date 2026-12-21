@@ -2,7 +2,8 @@ import Foundation
 
 /// A coding tool Tally reads, in the order its tabs appear.
 ///
-/// To add one: a case here, a `UsageSource` in App/Sources, and its models in App/pricing.json.
+/// To add one: a case here, its logo in Shared/Logos.xcassets, a `UsageSource` in App/Sources,
+/// and its models in App/pricing.json.
 enum Tool: String, Codable, CaseIterable, Identifiable {
     case claude, codex, gemini, opencode, copilot
 
@@ -17,4 +18,7 @@ enum Tool: String, Codable, CaseIterable, Identifiable {
         case .copilot: return "Copilot"
         }
     }
+
+    /// The image's name in Shared/Logos.xcassets.
+    var logo: String { "logo-" + rawValue }
 }

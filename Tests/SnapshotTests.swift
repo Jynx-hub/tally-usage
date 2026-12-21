@@ -39,6 +39,27 @@ final class SnapshotTests: XCTestCase {
         XCTAssertEqual(loaded.tools, [.claude])
     }
 
+    /// Apple's SVG reader skips path data it can't parse, so a bad file draws a speck instead of failing.
+    func testEveryToolHasALogoThatDraws() throws {
+        for tool in Tool.allCases {
+            let logo = try XCTUnwrap(Bundle(for: Self.self).image(forResource: tool.logo), "\(tool.logo) is missing from Logos.xcassets")
+            let side = 56
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8,
+                                                        samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+            logo.draw(in: NSRect(x: 0, y: 0, width: side, height: side))
+            NSGraphicsContext.restoreGraphicsState()
+            let inked = (0..<side * side).filter { (bitmap.colorAt(x: $0 % side, y: $0 / side)?.alphaComponent ?? 0) > 0.5 }
+            let columns = inked.map { $0 % side }, rows = inked.map { $0 / side }
+            let height = (rows.max() ?? 0) - (rows.min() ?? 0), width = (columns.max() ?? 0) - (columns.min() ?? 0)
+            XCTAssertGreaterThan(height, side * 7 / 10, "\(tool.logo) is cut short")
+            XCTAssertGreaterThan(width, side / 2, "\(tool.logo) is too narrow")
+            XCTAssertGreaterThan(inked.count, side * side / 6, "\(tool.logo) is mostly empty")
+        }
+    }
+
     func testOneToolHasNoTabs() {
         let s = Snapshot.sample([.claude])
         XCTAssertTrue(s.tabs.isEmpty)
