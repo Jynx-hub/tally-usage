@@ -40,6 +40,8 @@ enum Fmt {
         return "\(n)"
     }
 
+    static func requests(_ n: Int) -> String { n == 1 ? "1 request" : "\(n) requests" }
+
     static func percent(_ p: Double) -> String { "\(Int(p.rounded()))%" }
 
     // MARK: Days and times

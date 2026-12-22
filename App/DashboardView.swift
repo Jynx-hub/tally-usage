@@ -65,7 +65,7 @@ struct DashboardView: View {
                 Text("Today · API est.").font(TallyFont.ui(11)).foregroundStyle(p.muted)
                 Text(Fmt.money(s.today.cost)).font(TallyFont.ui(30, .medium))
                     .foregroundStyle(p.ink)
-                Text("\(Fmt.tokens(s.today.tokens)) tokens · \(s.today.requests) requests")
+                Text("\(Fmt.tokens(s.today.tokens)) tokens · \(Fmt.requests(s.today.requests))")
                     .font(TallyFont.ui(11)).foregroundStyle(p.muted)
             }
             Spacer(minLength: 16)

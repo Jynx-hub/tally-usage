@@ -162,7 +162,7 @@ struct LargeWidgetView: View {
                     Text(todayLabel(snapshot, now)).font(TallyFont.ui(11)).foregroundStyle(p.muted)
                     Text(Fmt.money(snapshot.today.cost)).font(TallyFont.ui(30, .medium))
                         .foregroundStyle(p.ink)
-                    Text("\(Fmt.tokens(snapshot.today.tokens)) tokens · \(snapshot.today.requests) requests")
+                    Text("\(Fmt.tokens(snapshot.today.tokens)) tokens · \(Fmt.requests(snapshot.today.requests))")
                         .font(TallyFont.ui(11)).foregroundStyle(p.muted)
                 }
                 Spacer(minLength: 12)
