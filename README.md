@@ -32,11 +32,27 @@ Cursor isn't supported, because its local files don't appear to include token co
 
 You need macOS 14 or later and at least one of the tools above.
 
+### With your coding agent
+
+Paste this into Claude Code, Codex or any agent that can run commands on your Mac:
+
+```text
+Install Tally on this Mac. It's a free, open source menu bar app that shows what my AI coding tools would cost at API prices: https://github.com/Jynx-hub/tally-usage
+It isn't notarized by Apple, and macOS doesn't warn about that when you download with curl.
+
+1. With curl, download Tally.zip and Tally.zip.sha256 from the latest GitHub release, and check that they match.
+2. Unzip it and put Tally.app in /Applications. If there's already a Tally.app with the bundle ID io.github.jynx-hub.tally, quit it and replace it. If it's a different app, ask me first.
+3. Open it with this, so it doesn't inherit your session's environment: env -i /usr/bin/open /Applications/Tally.app
+4. If I use Claude Code, ask whether I want my Claude limits in Tally. If I do, follow "Show your Claude limits" in the README. Back up my settings first, and keep any status line I already have.
+
+If macOS blocks Tally, tell me instead of changing any security settings. When it's running, tell me to look in my menu bar.
+```
+
 ### Download
 
 1. Get `Tally.zip` from the [latest release](https://github.com/Jynx-hub/tally-usage/releases/latest) and unzip it.
 2. Move `Tally.app` to your Applications folder and open it.
-3. macOS will say it can't verify the app, because Tally isn't notarized by Apple. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. You only do this once per version.
+3. If you downloaded it in a browser, macOS will say it can't verify the app, because Tally isn't notarized by Apple. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. You only do this once per version.
 
 Tally then appears in your menu bar. The first scan reads your whole history, which can take a minute if it's large.
 
@@ -74,7 +90,7 @@ Add this to `~/.claude/settings.json`:
 "command": "/Applications/Tally.app/Contents/MacOS/Tally --statusline -- ~/.claude/statusline.sh"
 ```
 
-If it's a line of shell rather than a script, put it in single quotes after the `--`, or save it as a script first.
+A script with arguments works the same way, such as `-- bash ~/.claude/statusline.sh --compact`. If your command uses pipes, `&&` or `$variables`, put all of it in single quotes after the `--`. If it already has single quotes in it, save it as a script instead.
 
 Limits show up within a minute of Claude's next reply in a terminal session. If you use [T3 Code](https://t3.codes), Tally also reads limits from its logs, with no setup.
 
