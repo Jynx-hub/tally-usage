@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- The picture links to the download page unfold into. scripts/readme-images.sh renders it to site/og.png
+     at 1200 by 630, the size link previews expect. The window is the page's own site/popover-all.png. -->
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Schibsted Grotesk"; src: url("site/schibsted-grotesk.woff2") format("woff2"); font-weight: 400 500; }
+  * { box-sizing: border-box; margin: 0; }
+  body { position: relative; width: 1200px; height: 630px; overflow: hidden; background: #e4dacb; color: #1f1b16; font-family: "Schibsted Grotesk"; }
+  svg, img { display: block; }
+  .bar { display: flex; align-items: center; justify-content: flex-end; gap: 20px; height: 46px; padding-right: 40px; background: #efece7; font: 18px/1 system-ui; }
+  .bar svg { width: 24px; height: 24px; }
+  .badge { display: flex; align-items: center; gap: 7px; font: 500 12.5px/14px "Schibsted Grotesk"; }
+  .badge b { display: block; font-size: 15.5px; font-weight: 500; }
+  .popover { position: absolute; right: 40px; top: 54px; width: 500px; border-radius: 16px; box-shadow: 0 0 0 1px rgba(31, 27, 22, .1), 0 18px 48px rgba(31, 27, 22, .2); }
+  .words { position: absolute; left: 64px; top: 46px; bottom: 0; width: 540px; display: flex; flex-direction: column; justify-content: center; }
+  .brand { display: flex; align-items: center; gap: 14px; font-size: 38px; font-weight: 500; letter-spacing: -.02em; }
+  .brand svg { width: 48px; height: 48px; margin-left: -3px; }
+  h1 { margin-top: 32px; font-size: 84px; font-weight: 500; letter-spacing: -.035em; line-height: 1; }
+  .tools { display: flex; gap: 24px; margin-top: 44px; }
+  .tools img { width: 40px; height: 40px; }
+</style>
+<body>
+  <svg width="0" height="0" style="position:absolute"><symbol id="mark" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round">
+    <path stroke="currentColor" d="M4.5 3.5v17M9.5 3.5v17M14.5 3.5v17M19.5 3.5v17"/><path stroke="var(--slash, #c2410c)" d="M1.5 16.5l21-9"/>
+  </symbol></svg>
+  <div class="bar">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M2.5 9.2a14 14 0 0 1 19 0M6 13.2a8.8 8.8 0 0 1 12 0M9.5 17a3.8 3.8 0 0 1 5 0"/></svg>
+    <div class="badge" style="--slash: currentColor"><svg><use href="#mark"/></svg><span>Claude<b>62%</b></span></div>
+    <span>Mon Dec 21&ensp;3:59 PM</span>
+  </div>
+  <div class="words">
+    <div class="brand"><svg><use href="#mark"/></svg>Tally</div>
+    <h1>Keep tabs on your coding agents</h1>
+    <div class="tools"><img src="site/claude.svg"><img src="site/codex.svg"><img src="site/gemini.svg"><img src="site/opencode.svg"><img src="site/copilot.svg"></div>
+  </div>
+  <img class="popover" src="site/popover-all.png">
+</body>
