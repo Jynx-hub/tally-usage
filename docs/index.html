@@ -9,9 +9,14 @@
 <meta name="description" content="A free menu bar app for Mac. See what Claude Code, Codex, Gemini CLI, OpenCode and Copilot CLI would cost at API prices, and when you’ll hit your limit.">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#faf7f2">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://jynx-hub.github.io/tally-usage/">
 <meta property="og:title" content="Tally for Mac">
 <meta property="og:description" content="What your AI coding tools would cost at API prices, and how much of each limit is left.">
-<meta property="og:image" content="https://raw.githubusercontent.com/Jynx-hub/tally-usage/main/docs/hero-light.png">
+<meta property="og:image" content="https://jynx-hub.github.io/tally-usage/site/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Keep tabs on your coding agents. Tally’s window hangs from a Mac’s menu bar: $41.20 today, with Claude’s weekly limit 62% used and Codex’s 24%.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="site/icon.png">
 <link rel="preload" href="site/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
@@ -39,13 +44,18 @@
   h3 { font-size: 20px; font-weight: 500; letter-spacing: -.015em; line-height: 1.25; }
   .sub { color: var(--muted); text-wrap: pretty; }
 
-  .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 10px; font-weight: 500; font-size: 15px; text-decoration: none; white-space: nowrap; transition: background-color .15s ease-out, border-color .15s ease-out; }
+  .button { border: 0; font-family: inherit; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 10px; font-weight: 500; font-size: 15px; text-decoration: none; white-space: nowrap; transition: background-color .15s ease-out, border-color .15s ease-out; }
   .button svg { width: 18px; height: 18px; }
   .quiet { background: var(--white); border: 1px solid var(--line); }
   .quiet:hover { border-color: #cfc4b4; }
   .big { height: 52px; padding: 0 24px; border-radius: 12px; font-size: 17px; }
   .primary { background: var(--accent); color: #fff; }
   .primary:hover { background: var(--accent-hover); }
+  /* Both labels share one cell, so the button keeps its size when it says "Copied". */
+  .copy > span { display: grid; justify-items: start; }
+  .copy > span > span { grid-area: 1 / 1; display: flex; align-items: center; gap: 8px; }
+  .copy .done, .copy.copied .ready { visibility: hidden; }
+  .copy.copied .done { visibility: visible; }
 
   nav { display: flex; align-items: center; gap: 24px; height: 76px; }
   .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; font-size: 20px; font-weight: 500; letter-spacing: -.02em; text-decoration: none; }
@@ -90,26 +100,12 @@
   .log i { font-style: normal; color: #8f8476; }
   .log s { display: inline-block; height: 1.05em; vertical-align: -.17em; border-radius: 3px; background: #453d34; text-decoration: none; transform-origin: left; }
 
-  .install { padding-block: var(--section); }
-  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 40px; padding: 0; list-style: none; }
-  .steps .stage { height: 248px; padding: 24px; }
-  .steps h3 { margin-top: 20px; }
-  .steps .sub { margin-top: 6px; }
-  .drag { display: flex; align-items: center; gap: 20px; }
-  .drag img, .drag .folder { width: 88px; height: 88px; }
-  .drag .arrow { width: 40px; height: 40px; color: var(--muted); }
-  .alert { width: min(252px, 100%); padding: 18px 16px 16px; border-radius: 16px; background: var(--screen); box-shadow: var(--lift); text-align: center; font-size: 12px; line-height: 1.4; }
-  .alert img { width: 44px; height: 44px; margin: 0 auto 6px; filter: drop-shadow(0 1px 2px rgba(31, 27, 22, .28)); }
-  .alert b, .setting b { display: block; font-size: 13px; font-weight: 500; }
-  .alert p { margin-top: 4px; color: var(--muted); text-wrap: balance; }
-  .alert div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-  .key { display: grid; place-items: center; height: 28px; padding: 0 10px; border-radius: 7px; background: var(--track); font-size: 12px; font-weight: 500; white-space: nowrap; }
-  .key.press { background: var(--accent); color: #fff; }
-  .setting { width: min(312px, 100%); padding: 16px; border-radius: 12px; background: var(--screen); box-shadow: var(--lift); font-size: 13px; line-height: 1.4; }
-  .setting p { margin: 10px 0 12px; padding-top: 10px; border-top: 1px solid var(--line); }
-  .setting .key { width: max-content; margin-left: auto; }
-  .more { margin-top: 40px; color: var(--muted); }
+  .install { display: grid; grid-template-columns: 5fr 6fr; gap: 64px; align-items: center; padding-block: var(--section); }
+  .install .lede { margin-top: 20px; max-width: 26em; }
+  .install .button { margin-top: 28px; }
+  .install .more { margin-top: 28px; max-width: 30em; color: var(--muted); }
   .more a { color: var(--ink); }
+  .prompt { padding: 28px 32px; border: 1px solid var(--line); border-radius: 16px; background: var(--white); font: inherit; font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 
   footer { padding-top: var(--section); overflow: hidden; }
   .foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 24px; }
@@ -123,23 +119,18 @@
     .hero { grid-template-columns: minmax(0, 1fr) 400px; gap: 40px; }
     .tools { margin-top: 36px; }
     .popover { width: calc(100% - 24px); margin-bottom: 20px; }
-    .private { gap: 40px; }
-    .steps { grid-template-columns: 1fr; }
-    .steps li { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
-    .steps .stage { grid-row: 1 / 3; }
-    .steps h3 { align-self: end; }
+    .private, .install { gap: 40px; }
   }
   @media (max-width: 860px) {
-    .hero, .private, .pair { grid-template-columns: minmax(0, 1fr); }
+    .hero, .private, .pair, .install { grid-template-columns: minmax(0, 1fr); }
     .pair { gap: 48px; }
     .popover { width: min(380px, 100% - 24px); }
     .stage { padding: 28px 16px; }
-    .steps { gap: 40px; }
-    .steps li { display: block; }
   }
   @media (max-width: 520px) {
     h1 { font-size: min(44px, 11vw); }
-    .cta .button { width: 100%; }
+    .cta .button, .install .button, .foot .button { width: 100%; padding: 0 16px; }
+    .prompt { padding: 20px; }
     .log { padding: 20px; font-size: 12px; }
     nav { gap: 16px; }
   }
@@ -161,8 +152,11 @@
     <path stroke="currentColor" d="M4.5 3.5v17M9.5 3.5v17M14.5 3.5v17M19.5 3.5v17"/>
     <path stroke="var(--slash, #c2410c)" d="M1.5 16.5l21-9"/>
   </symbol>
-  <symbol id="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M12 4v12M6.5 11 12 16.5 17.5 11M4.5 20.5h15"/>
+  <symbol id="copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5"/>
+  </symbol>
+  <symbol id="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m4.5 12.5 5 5 10-11"/>
   </symbol>
 </svg>
 
@@ -170,7 +164,7 @@
   <nav>
     <a class="brand" href="#top"><svg aria-hidden="true"><use href="#mark"/></svg>Tally</a>
     <a class="link" href="https://github.com/Jynx-hub/tally-usage">GitHub</a>
-    <a class="button quiet" data-download href="https://github.com/Jynx-hub/tally-usage/releases/latest/download/Tally.zip">Download</a>
+    <a class="button quiet" href="#install">Install</a>
   </nav>
 </header>
 
@@ -180,7 +174,8 @@
       <h1>Keep tabs on your coding agents</h1>
       <p class="lede">Tally sits in your Mac’s menu bar. It shows what your usage would cost at API prices, and when you’ll hit your Claude or Codex limit.</p>
       <div class="cta">
-        <a class="button big primary" data-download href="https://github.com/Jynx-hub/tally-usage/releases/latest/download/Tally.zip"><svg aria-hidden="true"><use href="#down"/></svg>Download for Mac</a>
+        <button class="button big primary copy" type="button"><span><span class="ready"><svg aria-hidden="true"><use href="#copy"/></svg>Let my coding agent install it</span><span class="done" aria-hidden="true"><svg><use href="#check"/></svg>Copied. Paste it to your agent</span></span></button>
+        <a class="button big quiet" href="https://github.com/Jynx-hub/tally-usage#install">Get it on GitHub</a>
         <span class="sub">Free, for macOS 14 or later</span>
       </div>
       <ul class="tools">
@@ -256,45 +251,30 @@
   </section>
 
   <section class="wrap install" id="install">
-    <h2>Opening it the first time</h2>
-    <ol class="steps">
-      <li>
-        <div class="stage"><div class="drag">
-          <img src="site/icon.png" width="88" height="88" alt="">
-          <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h17M14 6l6 6-6 6"/></svg>
-          <svg class="folder" viewBox="0 0 88 88" aria-hidden="true"><path d="M8 24a7 7 0 0 1 7-7h17a7 7 0 0 1 5 2l4 4a7 7 0 0 0 5 2h27a7 7 0 0 1 7 7v8H8z" fill="#a99a86"/><rect x="8" y="31" width="72" height="42" rx="7" fill="#c9beaf"/><path d="M36.5 60 44 44l7.5 16M39 55h10" fill="none" stroke="#faf7f2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </div></div>
-        <h3>1. Move it to Applications</h3>
-        <p class="sub">Unzip the download and drag Tally in.</p>
-      </li>
-      <li>
-        <div class="stage"><div class="alert" aria-hidden="true">
-          <img src="site/icon.png" width="40" height="40" alt="">
-          <b>“Tally” Not Opened</b>
-          <p>Apple could not verify “Tally” is free of malware…</p>
-          <div><span class="key">Move to Trash</span><span class="key press">Done</span></div>
-        </div></div>
-        <h3>2. Open it, then click Done</h3>
-        <p class="sub">macOS blocks it because Tally isn’t notarized by Apple.</p>
-      </li>
-      <li>
-        <div class="stage"><div class="setting" aria-hidden="true">
-          <b>Security</b>
-          <p>“Tally” was blocked to protect your Mac.</p>
-          <span class="key press">Open Anyway</span>
-        </div></div>
-        <h3>3. Click Open Anyway</h3>
-        <p class="sub">It’s near the bottom of <a href="x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security">Privacy &amp; Security</a> in System Settings. You do this once per version.</p>
-      </li>
-    </ol>
-    <p class="more">Rather skip the warning? <a href="https://github.com/Jynx-hub/tally-usage#build-it-yourself">Build it yourself</a> with Xcode.</p>
+    <div>
+      <h2>Your agent can install it</h2>
+      <p class="lede">Paste this into Claude Code, Codex or whichever agent you use. It gets Tally from GitHub, checks the file and opens it.</p>
+      <button class="button big primary copy" type="button"><span><span class="ready"><svg aria-hidden="true"><use href="#copy"/></svg>Let my coding agent install it</span><span class="done" aria-hidden="true"><svg><use href="#check"/></svg>Copied. Paste it to your agent</span></span></button>
+      <p class="more">Rather do it yourself? <a href="https://github.com/Jynx-hub/tally-usage#install">Download it from GitHub</a>. macOS will ask you to approve it first, because Tally isn’t notarized by Apple.</p>
+    </div>
+    <!-- The same prompt is in the README. -->
+    <pre class="prompt" id="prompt">Install Tally on this Mac. It's a free, open source menu bar app that shows what my AI coding tools would cost at API prices: https://github.com/Jynx-hub/tally-usage
+It isn't notarized by Apple, and macOS doesn't warn about that when you download with curl.
+
+1. With curl, download Tally.zip and Tally.zip.sha256 from the latest GitHub release, and check that they match.
+2. Unzip it and put Tally.app in /Applications. If there's already a Tally.app with the bundle ID io.github.jynx-hub.tally, quit it and replace it. If it's a different app, ask me first.
+3. Open it with this, so it doesn't inherit your session's environment: env -i /usr/bin/open /Applications/Tally.app
+4. If I use Claude Code, ask whether I want my Claude limits in Tally. If I do, follow "Show your Claude limits" in the README. Back up my settings first, and keep any status line I already have.
+
+If macOS blocks Tally, tell me instead of changing any security settings. When it's running, tell me to look in my menu bar.</pre>
   </section>
 </main>
+<div id="said" role="status" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div>
 
 <footer class="dark">
   <div class="wrap">
     <div class="foot">
-      <a class="button big primary" data-download href="https://github.com/Jynx-hub/tally-usage/releases/latest/download/Tally.zip"><svg aria-hidden="true"><use href="#down"/></svg>Download for Mac</a>
+      <button class="button big primary copy" type="button"><span><span class="ready"><svg aria-hidden="true"><use href="#copy"/></svg>Let my coding agent install it</span><span class="done" aria-hidden="true"><svg><use href="#check"/></svg>Copied. Paste it to your agent</span></span></button>
       <ul>
         <li><a href="https://github.com/Jynx-hub/tally-usage">GitHub</a></li>
         <li><a href="https://github.com/Jynx-hub/tally-usage/releases">All versions</a></li>
@@ -325,10 +305,19 @@
     });
   });
 
-  // The download starts in place, so take people to the steps they need next.
-  document.querySelectorAll("[data-download]").forEach(a => a.addEventListener("click", e => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-    setTimeout(() => document.getElementById("install").scrollIntoView(), 700);
+  // Copies the install prompt. Where the browser won't allow that, it selects the prompt to copy by hand.
+  const prompt = document.getElementById("prompt"), said = document.getElementById("said");
+  document.querySelectorAll(".copy").forEach(button => button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(prompt.textContent);
+      button.classList.add("copied");
+      said.textContent = "Copied. Paste it to your agent.";
+      clearTimeout(button.timer);
+      button.timer = setTimeout(() => { button.classList.remove("copied"); said.textContent = ""; }, 4000);
+    } catch {
+      prompt.scrollIntoView({ block: "center" });
+      getSelection().selectAllChildren(prompt);
+    }
   }));
 
   // A row of tally marks across the footer.

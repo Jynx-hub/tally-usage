@@ -21,6 +21,7 @@ final class SnapshotTests: XCTestCase {
         XCTAssertEqual(Fmt.tokens(999), "999")
         XCTAssertEqual(Fmt.tokens(999_600), "1.0M")
         XCTAssertEqual(Fmt.money(1_234.5), "$1,235")
+        XCTAssertEqual([0, 1, 2].map(Fmt.requests), ["0 requests", "1 request", "2 requests"])
         XCTAssertEqual(Fmt.modelName("claude-haiku-4-5-20251001"), "Haiku 4.5")
         XCTAssertEqual(Fmt.modelName("anthropic/claude-sonnet-4.5"), "Sonnet 4.5")
         XCTAssertEqual(Fmt.modelName("gpt-5.1-codex-max"), "GPT-5.1 Codex Max")

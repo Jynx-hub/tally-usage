@@ -16,11 +16,27 @@ struct NextRates: Codable {
     var cacheRead: Double
 }
 
+/// OpenAI's Ultrafast mode, as a multiple of the standard rates. Days from `next.from` on use `next.multiplier`.
+struct UltrafastRate: Codable {
+    struct Next: Codable {
+        var from: String
+        var multiplier: Double
+    }
+    var multiplier: Double
+    var next: Next?
+
+    func multiplier(on day: String) -> Double {
+        if let next, day >= next.from { return next.multiplier }
+        return multiplier
+    }
+}
+
 struct ModelPrice: Codable {
     var input: Double
     var output: Double
     var cacheRead: Double
     var fastMultiplier: Double?
+    var ultrafast: UltrafastRate?
     var long: LongRates?
     var next: NextRates?
 }
@@ -97,7 +113,11 @@ struct PriceTable: Codable {
             + Double(r.cc1h) * input * cacheWrite1hMultiplier
             + Double(r.cacheRead) * cacheRead
             + Double(r.output) * output
-        if r.speed == "fast", let m = p.fastMultiplier { dollars *= m }
+        switch r.speed {
+        case "fast": dollars *= p.fastMultiplier ?? 1
+        case "ultrafast": dollars *= p.ultrafast?.multiplier(on: r.day) ?? p.fastMultiplier ?? 1
+        default: break
+        }
         return dollars / 1_000_000
     }
 }
