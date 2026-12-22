@@ -82,7 +82,7 @@ struct CodexSession {
             add(usage, key: "codex:\(response)", at: line, model: payload.string("model"))
         case "event_msg" where payload["type"] as? String == "thread_settings_applied":
             guard let settings = payload.dict("thread_settings"), let tier = settings.string("service_tier") else { return }
-            speed = ["priority", "fast", "ultrafast"].contains(tier) ? "fast" : "standard"
+            speed = tier == "ultrafast" ? tier : ["priority", "fast"].contains(tier) ? "fast" : "standard"
         case "event_msg" where payload["type"] as? String == "token_count":
             let before = totals
             totals = payload.dict("info")?.dict("total_token_usage") ?? before

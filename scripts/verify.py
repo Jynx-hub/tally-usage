@@ -138,7 +138,7 @@ def codex_session(path):
         elif kind == "event_msg" and p.get("type") == "thread_settings_applied":
             tier = (p.get("thread_settings") or {}).get("service_tier")
             if tier:
-                speed = "fast" if tier in ("priority", "fast", "ultrafast") else "standard"
+                speed = tier if tier == "ultrafast" else "fast" if tier in ("priority", "fast") else "standard"
         elif kind == "token_usage_record":
             records = True
             use, key = p["usage"], p["response_id"]
@@ -201,8 +201,14 @@ def cost(table, row, day):
     rate_in, rate_out, rate_cr = rates["input"], rates["output"], rates["cacheRead"]
     dollars = (inp * rate_in + cc5 * rate_in * table["cacheWrite5mMultiplier"]
                + cc1 * rate_in * table["cacheWrite1hMultiplier"] + cr * rate_cr + out * rate_out)
-    if row["speed"] == "fast" and p.get("fastMultiplier"):
-        dollars *= p["fastMultiplier"]
+    factor = p.get("fastMultiplier", 1)
+    if row["speed"] == "fast":
+        dollars *= factor
+    elif row["speed"] == "ultrafast":
+        u = p.get("ultrafast")
+        if u:
+            factor = u["next"]["multiplier"] if u.get("next") and day.isoformat() >= u["next"]["from"] else u["multiplier"]
+        dollars *= factor
     return dollars / 1_000_000
 
 

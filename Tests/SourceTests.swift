@@ -121,6 +121,12 @@ final class SourceTests: XCTestCase {
         XCTAssertTrue(store.limits(now: now.addingTimeInterval(30 * 86_400)).isEmpty, "long expired")
     }
 
+    func testCodexUltrafastIsItsOwnSpeed() throws {
+        let ultra = #"{"timestamp":"2026-12-01T12:00:01Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"service_tier":"ultrafast"}}}"#
+        try write([meta("a"), turn("gpt-6.2-sol"), ultra, count(total: 1000)], to: "codex/sessions/rollout-a.jsonl")
+        XCTAssertEqual(scan(codex()).first?.speed, "ultrafast")
+    }
+
     func testCodexDropsALimitItStopsReporting() throws {
         let weekly = """
         {"timestamp":"2026-12-02T12:00:00Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"limit_id":"codex","primary":{"used_percent":30,"window_minutes":10080,"resets_at":1796600000},"secondary":null}}}
