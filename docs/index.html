@@ -1,0 +1,342 @@
+<!doctype html>
+<!-- Tally’s download page. One static file: no build step, no analytics, nothing loaded from other sites.
+     The screens in site/ come from `Tally --render-previews --sample`, the same run as the README picture. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tally: AI coding costs and limits in your Mac’s menu bar</title>
+<meta name="description" content="A free menu bar app for Mac. See what Claude Code, Codex, Gemini CLI, OpenCode and Copilot CLI would cost at API prices, and when you’ll hit your limit.">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#faf7f2">
+<meta property="og:title" content="Tally for Mac">
+<meta property="og:description" content="What your AI coding tools would cost at API prices, and how much of each limit is left.">
+<meta property="og:image" content="https://raw.githubusercontent.com/Jynx-hub/tally-usage/main/docs/hero-light.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="site/icon.png">
+<link rel="preload" href="site/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="site/popover-all.png" as="image">
+<style>
+  @font-face { font-family: "Schibsted Grotesk"; src: url("site/schibsted-grotesk.woff2") format("woff2"); font-weight: 400 500; font-display: swap; }
+  :root {
+    --paper: #faf7f2; --screen: #f9f7f3; --white: #fff; --wall: #e4dacb; --ink: #1f1b16; --muted: #6d655b; --line: #e6dfd4;
+    --accent: #c2410c; --accent-hover: #9a3412; --track: #ece5da;
+    --dark: #15120f; --dark-ink: #f4efe7; --dark-muted: #a99f93; --dark-line: #342e27;
+    --section: clamp(56px, 7vw, 96px);
+    --lift: 0 0 0 1px rgba(31, 27, 22, .1), 0 14px 36px rgba(31, 27, 22, .18);
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; }
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  body { background: var(--paper); color: var(--ink); font: 400 16px/1.5 "Schibsted Grotesk", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  img, svg { display: block; }
+  a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+  a:hover { text-decoration-color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+  .wrap { width: min(1200px, 100% - 2 * clamp(20px, 4vw, 40px)); margin-inline: auto; }
+  h1, h2 { font-weight: 500; letter-spacing: -.035em; text-wrap: balance; }
+  h1 { font-size: clamp(44px, 5.1vw, 72px); line-height: 1; }
+  h2 { font-size: clamp(32px, 3.4vw, 44px); line-height: 1.05; }
+  h3 { font-size: 20px; font-weight: 500; letter-spacing: -.015em; line-height: 1.25; }
+  .sub { color: var(--muted); text-wrap: pretty; }
+
+  .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 10px; font-weight: 500; font-size: 15px; text-decoration: none; white-space: nowrap; transition: background-color .15s ease-out, border-color .15s ease-out; }
+  .button svg { width: 18px; height: 18px; }
+  .quiet { background: var(--white); border: 1px solid var(--line); }
+  .quiet:hover { border-color: #cfc4b4; }
+  .big { height: 52px; padding: 0 24px; border-radius: 12px; font-size: 17px; }
+  .primary { background: var(--accent); color: #fff; }
+  .primary:hover { background: var(--accent-hover); }
+
+  nav { display: flex; align-items: center; gap: 24px; height: 76px; }
+  .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; font-size: 20px; font-weight: 500; letter-spacing: -.02em; text-decoration: none; }
+  .brand svg { width: 26px; height: 26px; }
+  nav .link { font-size: 15px; text-decoration: none; }
+  nav .link:hover { text-decoration: underline; }
+
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) 452px; gap: 64px; align-items: center; padding-block: 24px var(--section); }
+  .lede { margin-top: 24px; max-width: 32em; font-size: 18px; line-height: 1.55; color: var(--muted); text-wrap: pretty; }
+  .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 32px; }
+  .tools { display: flex; flex-wrap: wrap; gap: 12px 20px; margin-top: 48px; padding: 0; list-style: none; font-size: 14px; }
+  .tools li { display: flex; align-items: center; gap: 7px; }
+  .tools img { width: 18px; height: 18px; }
+
+  /* The top right corner of a Mac’s screen */
+  .desk { border-radius: 16px; overflow: hidden; background: var(--wall); }
+  .menubar { display: flex; align-items: center; justify-content: flex-end; gap: 14px; height: 33px; padding-right: 14px; background: #efece7; font: 13px/1 system-ui, sans-serif; }
+  .menubar svg { width: 17px; height: 17px; }
+  .badge { display: flex; align-items: center; gap: 5px; min-width: 56px; }
+  .badge span { font-size: 9px; line-height: 10px; font-weight: 500; }
+  .badge b { display: block; font-size: 11px; font-weight: 600; }
+  .popover { position: relative; width: calc(100% - 72px); margin: 6px auto 36px; aspect-ratio: 760 / 816; border-radius: 12px; overflow: hidden; box-shadow: var(--lift); background: var(--screen); }
+  .popover img { position: absolute; inset: 0; width: 100%; height: 100%; visibility: hidden; }
+  .popover img.on { visibility: visible; }
+  .popover button { position: absolute; top: 2%; height: 6.1%; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; }
+  .popover button::after { content: ""; position: absolute; inset: -8px 0; }
+  .popover button:not([aria-selected="true"]):hover { background: rgba(31, 27, 22, .055); }
+  .popover button:focus-visible { outline-offset: 0; }
+
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding-bottom: var(--section); }
+  .stage { display: grid; place-items: center; padding: 48px 24px; border-radius: 16px; background: var(--wall); }
+  .card { width: min(420px, 100%); aspect-ratio: 760 / 440; border-radius: 12px; overflow: hidden; background: var(--screen); box-shadow: var(--lift); }
+  .card img, .card svg { width: 100%; height: 100%; }
+  .pair h2 { margin-top: 24px; font-size: clamp(26px, 2.4vw, 32px); }
+  .pair .sub { margin-top: 8px; max-width: 34em; }
+
+  .dark { background: var(--dark); color: var(--dark-ink); }
+  .dark .sub { color: var(--dark-muted); }
+  .private { display: grid; grid-template-columns: 5fr 6fr; gap: 64px; align-items: center; padding-block: var(--section); }
+  .private .sub { margin-top: 20px; max-width: 26em; font-size: 18px; line-height: 1.55; }
+  .log { padding: 28px 32px; border: 1px solid var(--dark-line); border-radius: 16px; font: 14px/2 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre; overflow: hidden; }
+  .log i { font-style: normal; color: #8f8476; }
+  .log s { display: inline-block; height: 1.05em; vertical-align: -.17em; border-radius: 3px; background: #453d34; text-decoration: none; transform-origin: left; }
+
+  .install { padding-block: var(--section); }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 40px; padding: 0; list-style: none; }
+  .steps .stage { height: 248px; padding: 24px; }
+  .steps h3 { margin-top: 20px; }
+  .steps .sub { margin-top: 6px; }
+  .drag { display: flex; align-items: center; gap: 20px; }
+  .drag img, .drag .folder { width: 88px; height: 88px; }
+  .drag .arrow { width: 40px; height: 40px; color: var(--muted); }
+  .alert { width: min(252px, 100%); padding: 18px 16px 16px; border-radius: 16px; background: var(--screen); box-shadow: var(--lift); text-align: center; font-size: 12px; line-height: 1.4; }
+  .alert img { width: 44px; height: 44px; margin: 0 auto 6px; filter: drop-shadow(0 1px 2px rgba(31, 27, 22, .28)); }
+  .alert b, .setting b { display: block; font-size: 13px; font-weight: 500; }
+  .alert p { margin-top: 4px; color: var(--muted); text-wrap: balance; }
+  .alert div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .key { display: grid; place-items: center; height: 28px; padding: 0 10px; border-radius: 7px; background: var(--track); font-size: 12px; font-weight: 500; white-space: nowrap; }
+  .key.press { background: var(--accent); color: #fff; }
+  .setting { width: min(312px, 100%); padding: 16px; border-radius: 12px; background: var(--screen); box-shadow: var(--lift); font-size: 13px; line-height: 1.4; }
+  .setting p { margin: 10px 0 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .setting .key { width: max-content; margin-left: auto; }
+  .more { margin-top: 40px; color: var(--muted); }
+  .more a { color: var(--ink); }
+
+  footer { padding-top: var(--section); overflow: hidden; }
+  .foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 24px; }
+  .foot ul { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 0; list-style: none; font-size: 15px; }
+  .foot ul a { text-decoration: none; }
+  .foot ul a:hover { text-decoration: underline; }
+  .legal { padding-bottom: 40px; font-size: 13px; text-wrap: balance; color: var(--dark-muted); }
+  .count { width: 100%; height: auto; margin-block: clamp(40px, 5vw, 64px); }
+
+  @media (max-width: 1040px) {
+    .hero { grid-template-columns: minmax(0, 1fr) 400px; gap: 40px; }
+    .tools { margin-top: 36px; }
+    .popover { width: calc(100% - 24px); margin-bottom: 20px; }
+    .private { gap: 40px; }
+    .steps { grid-template-columns: 1fr; }
+    .steps li { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
+    .steps .stage { grid-row: 1 / 3; }
+    .steps h3 { align-self: end; }
+  }
+  @media (max-width: 860px) {
+    .hero, .private, .pair { grid-template-columns: minmax(0, 1fr); }
+    .pair { gap: 48px; }
+    .popover { width: min(380px, 100% - 24px); }
+    .stage { padding: 28px 16px; }
+    .steps { gap: 40px; }
+    .steps li { display: block; }
+  }
+  @media (max-width: 520px) {
+    h1 { font-size: min(44px, 11vw); }
+    .cta .button { width: 100%; }
+    .log { padding: 20px; font-size: 12px; }
+    nav { gap: 16px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .js .pace { stroke-dashoffset: 100; }
+    .js .late { opacity: 0; }
+    .js .log s { transform: scaleX(0); }
+    .seen .pace { stroke-dashoffset: 0; transition: stroke-dashoffset .9s cubic-bezier(.16, 1, .3, 1); }
+    .seen .late { opacity: 1; transition: opacity .4s ease-out .6s; }
+    .seen .log s, .seen.log s { transform: none; transition: transform .6s cubic-bezier(.16, 1, .3, 1) .15s; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+<script>document.documentElement.classList.add("js")</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="mark" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round">
+    <path stroke="currentColor" d="M4.5 3.5v17M9.5 3.5v17M14.5 3.5v17M19.5 3.5v17"/>
+    <path stroke="var(--slash, #c2410c)" d="M1.5 16.5l21-9"/>
+  </symbol>
+  <symbol id="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 4v12M6.5 11 12 16.5 17.5 11M4.5 20.5h15"/>
+  </symbol>
+</svg>
+
+<header class="wrap" id="top">
+  <nav>
+    <a class="brand" href="#top"><svg aria-hidden="true"><use href="#mark"/></svg>Tally</a>
+    <a class="link" href="https://github.com/Jynx-hub/tally-usage">GitHub</a>
+    <a class="button quiet" data-download href="https://github.com/Jynx-hub/tally-usage/releases/latest/download/Tally.zip">Download</a>
+  </nav>
+</header>
+
+<main>
+  <section class="wrap hero">
+    <div>
+      <h1>Keep tabs on your coding agents</h1>
+      <p class="lede">Tally sits in your Mac’s menu bar. It shows what your usage would cost at API prices, and when you’ll hit your Claude or Codex limit.</p>
+      <div class="cta">
+        <a class="button big primary" data-download href="https://github.com/Jynx-hub/tally-usage/releases/latest/download/Tally.zip"><svg aria-hidden="true"><use href="#down"/></svg>Download for Mac</a>
+        <span class="sub">Free, for macOS 14 or later</span>
+      </div>
+      <ul class="tools">
+        <li><img src="site/claude.svg" alt="">Claude Code</li>
+        <li><img src="site/codex.svg" alt="">Codex</li>
+        <li><img src="site/gemini.svg" alt="">Gemini CLI</li>
+        <li><img src="site/opencode.svg" alt="">OpenCode</li>
+        <li><img src="site/copilot.svg" alt="">Copilot CLI</li>
+      </ul>
+    </div>
+    <div class="desk">
+      <div class="menubar" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M2.5 9.2a14 14 0 0 1 19 0M6 13.2a8.8 8.8 0 0 1 12 0M9.5 17a3.8 3.8 0 0 1 5 0"/></svg>
+        <div class="badge" style="--slash: currentColor"><svg><use href="#mark"/></svg><span><span id="badge-tool">Claude</span><b id="badge-left">62%</b></span></div>
+        <span>Mon Dec 21&ensp;3:59 PM</span>
+      </div>
+      <div class="popover" id="popover">
+        <img class="on" src="site/popover-all.png" width="760" height="816" fetchpriority="high" alt="Tally’s window: $41.20 today and $679.20 this month. Claude’s weekly limit is 62% used and runs out Thursday at 2:49 AM; Codex is at 24% and on pace. Below, a bar for each of the last 30 days.">
+        <img src="site/popover-claude.png" width="760" height="816" alt="The Claude tab: $32.96 today, the 5-hour limit at 38% and the weekly limit at 62%.">
+        <img src="site/popover-codex.png" width="760" height="816" alt="The Codex tab: $8.24 today, the 5-hour limit at 12% and the weekly limit at 24%.">
+        <div role="tablist" aria-label="Tool">
+          <button role="tab" aria-selected="true" aria-label="All" data-tool="Claude" data-left="62%" style="left:2.1%;width:8.4%"></button>
+          <button role="tab" aria-selected="false" tabindex="-1" aria-label="Claude" data-tool="Claude" data-left="62%" style="left:10.9%;width:19.5%"></button>
+          <button role="tab" aria-selected="false" tabindex="-1" aria-label="Codex" data-tool="Codex" data-left="24%" style="left:31%;width:19%"></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap pair">
+    <div>
+      <div class="stage"><div class="card" data-watch>
+        <!-- The week from the window above: 62% used after 4 of 7 days, so 100% lands at day 6.45. -->
+        <svg viewBox="0 0 420 243" font-family="Schibsted Grotesk, system-ui, sans-serif" font-size="13" fill="#6d655b" role="img" aria-label="A week of Claude use. 62% is gone by Monday. At that pace it runs out Thursday at 2:49 AM, 13 hours before the limit resets at 3:59 PM.">
+          <path d="M20 66H400M20 196H400" stroke="#e6dfd4"/>
+          <path d="M20 66H400" stroke="#1f1b16" stroke-opacity=".35"/>
+          <path class="late" d="M370.2 66H400V196H370.2z" fill="#c2410c" fill-opacity=".13"/>
+          <path d="M20 196L237.1 115.4V196z" fill="#ece5da"/>
+          <path d="M20 196L237.1 115.4" stroke="#c2410c" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+          <path class="pace" d="M237.1 115.4L370.2 66" stroke="#c2410c" stroke-width="2.5" stroke-linecap="round" fill="none" pathLength="100" stroke-dasharray="100"/>
+          <circle cx="237.1" cy="115.4" r="5" fill="#c2410c" stroke="#f9f7f3" stroke-width="2"/>
+          <text x="237" y="142" text-anchor="middle" fill="#1f1b16" font-size="15" font-weight="500">62%</text>
+          <image href="site/claude.svg" x="20" y="23" width="16" height="16"/><text x="42" y="36" fill="#1f1b16" font-size="14.5" font-weight="500">Claude · Week</text>
+          <g class="late"><circle cx="370.2" cy="66" r="5" fill="#c2410c" stroke="#f9f7f3" stroke-width="2"/>
+          <text x="400" y="36" text-anchor="end" fill="#c2410c">Runs out Thu 2:49 AM</text></g>
+          <text x="20" y="220">Thu</text><text x="237" y="220" text-anchor="middle">Mon</text><text x="400" y="220" text-anchor="end">Resets Thu 3:59 PM</text>
+        </svg>
+      </div></div>
+      <h2>Know when you’ll run out</h2>
+      <p class="sub">Here the week’s limit is gone 13 hours before it resets. Codex limits show up on their own; Claude needs <a href="https://github.com/Jynx-hub/tally-usage#show-your-claude-limits">a short setup</a>.</p>
+    </div>
+    <div>
+      <div class="stage"><div class="card"><img src="site/day.png" width="760" height="440" loading="lazy" alt="Thirty daily bars with Friday, December 11 open: $61.00, split into Opus 5.6 at $38.06, GPT-6.2 Sol at $12.20 and Sonnet 5.6 at $10.74."></div></div>
+      <h2>See where each day went</h2>
+      <p class="sub">Click a day to split it by model. Claude Code deletes its logs after 30 days by default; Tally keeps the counts.</p>
+    </div>
+  </section>
+
+  <section class="dark">
+    <div class="wrap private">
+      <div>
+        <h2>Nothing leaves your Mac</h2>
+        <p class="sub">Tally makes no network requests. It saves the token counts from your logs, never your messages or code.</p>
+      </div>
+      <div class="log" data-watch role="img" aria-label="A Claude Code log entry. The time, folder, model and token counts are readable; the message is blacked out."><i>"timestamp":</i>     "2026-12-21T15:42:08Z"
+<i>"cwd":</i>           "~/code/storefront"
+<i>"model":</i>         "claude-opus-5-6"
+<i>"content":</i>       <s style="width:22ch"></s>
+                 <s style="width:17ch"></s>
+<i>"input_tokens":</i>  12
+<i>"output_tokens":</i> 1840</div>
+    </div>
+  </section>
+
+  <section class="wrap install" id="install">
+    <h2>Opening it the first time</h2>
+    <ol class="steps">
+      <li>
+        <div class="stage"><div class="drag">
+          <img src="site/icon.png" width="88" height="88" alt="">
+          <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h17M14 6l6 6-6 6"/></svg>
+          <svg class="folder" viewBox="0 0 88 88" aria-hidden="true"><path d="M8 24a7 7 0 0 1 7-7h17a7 7 0 0 1 5 2l4 4a7 7 0 0 0 5 2h27a7 7 0 0 1 7 7v8H8z" fill="#a99a86"/><rect x="8" y="31" width="72" height="42" rx="7" fill="#c9beaf"/><path d="M36.5 60 44 44l7.5 16M39 55h10" fill="none" stroke="#faf7f2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div></div>
+        <h3>1. Move it to Applications</h3>
+        <p class="sub">Unzip the download and drag Tally in.</p>
+      </li>
+      <li>
+        <div class="stage"><div class="alert" aria-hidden="true">
+          <img src="site/icon.png" width="40" height="40" alt="">
+          <b>“Tally” Not Opened</b>
+          <p>Apple could not verify “Tally” is free of malware…</p>
+          <div><span class="key">Move to Trash</span><span class="key press">Done</span></div>
+        </div></div>
+        <h3>2. Open it, then click Done</h3>
+        <p class="sub">macOS blocks it because Tally isn’t notarized by Apple.</p>
+      </li>
+      <li>
+        <div class="stage"><div class="setting" aria-hidden="true">
+          <b>Security</b>
+          <p>“Tally” was blocked to protect your Mac.</p>
+          <span class="key press">Open Anyway</span>
+        </div></div>
+        <h3>3. Click Open Anyway</h3>
+        <p class="sub">It’s near the bottom of <a href="x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security">Privacy &amp; Security</a> in System Settings. You do this once per version.</p>
+      </li>
+    </ol>
+    <p class="more">Rather skip the warning? <a href="https://github.com/Jynx-hub/tally-usage#build-it-yourself">Build it yourself</a> with Xcode.</p>
+  </section>
+</main>
+
+<footer class="dark">
+  <div class="wrap">
+    <div class="foot">
+      <a class="button big primary" data-download href="https://github.com/Jynx-hub/tally-usage/releases/latest/download/Tally.zip"><svg aria-hidden="true"><use href="#down"/></svg>Download for Mac</a>
+      <ul>
+        <li><a href="https://github.com/Jynx-hub/tally-usage">GitHub</a></li>
+        <li><a href="https://github.com/Jynx-hub/tally-usage/releases">All versions</a></li>
+        <li><a href="https://github.com/Jynx-hub/tally-usage/issues">Report a problem</a></li>
+        <li><a href="https://github.com/Jynx-hub/tally-usage/blob/main/LICENSE">MIT License</a></li>
+      </ul>
+    </div>
+    <svg class="count" id="count" viewBox="0 10 1200 84" aria-hidden="true"></svg>
+    <p class="legal">Tally is independent and isn’t affiliated with Anthropic, OpenAI, Google, GitHub or OpenCode. Their names and logos are their trademarks.</p>
+  </div>
+</footer>
+
+<script>
+  // Tabs: the window and the menu bar follow the one you pick, as they do in the app.
+  const tabs = [...document.querySelectorAll("#popover [role=tab]")], shots = document.querySelectorAll("#popover img");
+  const pick = i => {
+    tabs.forEach((tab, n) => { tab.setAttribute("aria-selected", n === i); tab.tabIndex = n === i ? 0 : -1; shots[n].classList.toggle("on", n === i); });
+    document.getElementById("badge-tool").textContent = tabs[i].dataset.tool;
+    document.getElementById("badge-left").textContent = tabs[i].dataset.left;
+  };
+  tabs.forEach((tab, i) => {
+    tab.addEventListener("click", () => pick(i));
+    tab.addEventListener("keydown", e => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
+      const next = (i + step + tabs.length) % tabs.length;
+      pick(next); tabs[next].focus();
+    });
+  });
+
+  // The download starts in place, so take people to the steps they need next.
+  document.querySelectorAll("[data-download]").forEach(a => a.addEventListener("click", e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    setTimeout(() => document.getElementById("install").scrollIntoView(), 700);
+  }));
+
+  // A row of tally marks across the footer.
+  document.getElementById("count").innerHTML = Array.from({ length: 11 }, (_, i) =>
+    `<svg x="${i * 109.6}" y="0" width="104" height="104" viewBox="0 0 24 24" color="#f4efe7" style="--slash:#ea6a2a"><use href="#mark"/></svg>`).join("");
+
+  const watch = new IntersectionObserver(seen => seen.forEach(s => { if (s.isIntersecting) { s.target.classList.add("seen"); watch.unobserve(s.target); } }), { threshold: .5 });
+  document.querySelectorAll("[data-watch]").forEach(el => watch.observe(el));
+</script>
+</body>
+</html>
