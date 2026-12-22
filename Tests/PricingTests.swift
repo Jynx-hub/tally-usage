@@ -54,6 +54,14 @@ final class PricingTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(base.cost(row("gemini-3.8-flash", day: "2027-01-01"))), before * 2, accuracy: 1e-9)
     }
 
+    func testUltrafastHasItsOwnRate() throws {
+        let standard = try XCTUnwrap(base.cost(row("gpt-6.2-sol")))
+        XCTAssertEqual(try XCTUnwrap(base.cost(row("gpt-6.2-sol", speed: "ultrafast", day: "2027-02-28"))), standard * 3, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(base.cost(row("gpt-6.2-sol", speed: "ultrafast", day: "2027-03-01"))), standard * 6, accuracy: 1e-9)
+        // Without a rate of its own, it costs what fast mode does.
+        XCTAssertEqual(base.cost(row("gpt-5.4", speed: "ultrafast")), base.cost(row("gpt-5.4", speed: "fast")))
+    }
+
     func testRecordedCostIsUsedOnlyWithoutAPrice() {
         var unknown = row("some-new-model"), known = row("claude-opus-5-6")
         unknown.recordedCost = 1.25
